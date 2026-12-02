@@ -67,8 +67,14 @@ let authUser = null
 let cloudProfile = null
 let cloudReviews = []
 let cloudReviewsReady = false // false until the first answer arrives
+// Which reviews are yours, from your private list: { courseId: { id, page, createdAt } }.
+// null until the first answer arrives.
+let cloudMine = null
+// What the listeners last said, to fall back to if a write is refused.
+let seenReviews = []
+let seenMine = null
 let cloudPlan = null
-let profileUnsub = null
+let userUnsubs = []
 let schoolUnsubs = []
 let attachedSchool = undefined
 let authStarted = false
@@ -113,9 +119,26 @@ function detachSchool() {
 }
 
 function detachAll() {
-  stop(profileUnsub)
-  profileUnsub = null
+  for (const un of userUnsubs) stop(un)
+  userUnsubs = []
   detachSchool()
+}
+
+function clearCloud() {
+  cloudProfile = null
+  cloudReviews = []
+  cloudMine = null
+  seenReviews = []
+  seenMine = null
+  cloudPlan = null
+}
+
+/** A write the server refused: show what the listeners last saw again. */
+function undoOptimistic(err) {
+  console.warn('[clearpath] review did not save:', err?.message)
+  cloudReviews = seenReviews
+  cloudMine = seenMine
+  emit()
 }
 
 /**
@@ -150,7 +173,7 @@ async function attachSchool(uid) {
   add(
     cloud.watchReviews(school, (list) => {
       if (attachedSchool !== school) return
-      cloudReviews = list
+      cloudReviews = seenReviews = list
       cloudReviewsReady = true
       emit()
     })
@@ -166,7 +189,27 @@ async function attachSchool(uid) {
 
 async function attach(uid) {
   detachAll()
-  cloud
+  const keep = (p) =>
+    p
+      .then((un) => {
+        // Signed out, or someone else signed in, while this was loading.
+        if (authUser?.uid === uid) userUnsubs.push(un)
+        else stop(un)
+      })
+      .catch(() => {})
+  keep(
+    cloud.watchMyReviews(uid, (mine) => {
+      if (authUser?.uid !== uid) return
+      cloudMine = seenMine = mine
+      emit()
+    })
+  )
+  // Reviews written before reviews stopped carrying an account id move over
+  // the first time their author signs in on this version (cloud.js).
+  cloud.adoptLegacyReviews(uid).catch((err) => {
+    console.warn('[clearpath] could not check for old reviews:', err?.message)
+  })
+  const profileWatch = cloud
     .watchProfile(uid, (data) => {
       cloudProfile = data
       // A fresh device knows nothing until the profile arrives; adopt the
@@ -178,10 +221,7 @@ async function attach(uid) {
       attachSchool(uid)
       emit()
     })
-    .then((un) => {
-      profileUnsub = un
-    })
-    .catch(() => {})
+  keep(profileWatch)
   attachSchool(uid)
 }
 
@@ -196,9 +236,7 @@ export function initAuth() {
       attach(user.uid)
     } else {
       detachAll()
-      cloudProfile = null
-      cloudReviews = []
-      cloudPlan = null
+      clearCloud()
     }
     emit()
   })
@@ -217,9 +255,7 @@ export async function signIn() {
 export async function signOut() {
   await signOutOfGoogle()
   detachAll()
-  cloudProfile = null
-  cloudReviews = []
-  cloudPlan = null
+  clearCloud()
   emit()
 }
 
@@ -355,17 +391,35 @@ export function getAllReviews(schoolId) {
   return allReviews(schoolId)
 }
 
+/**
+ * Newest first. Reviews from accounts carry no timestamp on purpose (see
+ * cloud.js), so those sort by the school year the class was taken, then by
+ * their random id, and come before the timestamped sample and local ones.
+ */
+function newestFirst(a, b) {
+  const ta = a.createdAt ?? Infinity
+  const tb = b.createdAt ?? Infinity
+  if (ta !== tb) return tb > ta ? 1 : -1
+  return (b.year || '').localeCompare(a.year || '') || String(a.id).localeCompare(String(b.id))
+}
+
 export function getReviews(courseId, schoolId) {
   return allReviews(schoolId)
     .filter((r) => r.courseId === courseId)
-    .sort((a, b) => b.createdAt - a.createdAt)
+    .sort(newestFirst)
+}
+
+/** Your reviews at the open school, joined from your private list. */
+function myCloudReviews() {
+  const byId = new Map(cloudReviews.map((r) => [r.id, r]))
+  return Object.values(cloudMine || {})
+    .map((claim) => byId.get(claim.id) && { ...byId.get(claim.id), createdAt: claim.createdAt })
+    .filter(Boolean)
 }
 
 export function getMyReviews() {
-  if (signedIn()) {
-    return cloudReviews.filter((r) => r.uid === authUser.uid).sort((a, b) => b.createdAt - a.createdAt)
-  }
-  return [...reviews].sort((a, b) => b.createdAt - a.createdAt)
+  if (signedIn()) return myCloudReviews().sort(newestFirst)
+  return [...reviews].sort(newestFirst)
 }
 
 /**
@@ -374,7 +428,7 @@ export function getMyReviews() {
  * should not see a lock flash past on every visit.
  */
 export function reviewsLocked() {
-  if (signedIn() && !cloudReviewsReady) return false
+  if (signedIn() && (!cloudReviewsReady || cloudMine === null)) return false
   return getMyReviews().length === 0
 }
 
@@ -397,7 +451,7 @@ export function getStatsByCourse(schoolId = activeSchool) {
 
 /** Have you already reviewed this class? One review per class per person. */
 export function myReviewFor(courseId) {
-  if (signedIn()) return cloudReviews.find((r) => r.uid === authUser.uid && r.courseId === courseId) || null
+  if (signedIn()) return myCloudReviews().find((r) => r.courseId === courseId) || null
   return reviews.find((r) => r.courseId === courseId) || null
 }
 
@@ -423,13 +477,15 @@ export function addReview(input) {
       : null
 
   if (signedIn()) {
-    const id = cloud.reviewId(authUser.uid, input.courseId)
-    const review = { ...base, id, uid: authUser.uid, author }
-    // Show it immediately; the listener reconciles when the write lands.
-    cloudReviews = [...cloudReviews.filter((r) => r.id !== id), review]
-    cloud.saveReview(authUser.uid, { ...base, author }).catch((err) => {
-      console.warn('[clearpath] review did not save:', err.message)
-    })
+    // What goes public is only what cloud.publicEntry lets through: a signed
+    // review keeps the name and colour, an anonymous one nothing.
+    const id = cloud.newReviewId()
+    const review = { ...cloud.publicEntry({ ...base, author }), id, schoolId }
+    const prev = cloudMine?.[input.courseId]
+    // Show it immediately; the listeners reconcile when the write lands.
+    cloudReviews = [...cloudReviews.filter((r) => r.id !== prev?.id), review]
+    cloudMine = { ...(cloudMine || {}), [input.courseId]: { id, page: prev?.page ?? null, createdAt: base.createdAt } }
+    cloud.saveReview(authUser.uid, { ...base, author }, { id }).catch(undoOptimistic)
     emit()
     return { review, count: getReviews(input.courseId, schoolId).length }
   }
@@ -443,8 +499,12 @@ export function addReview(input) {
 
 export function deleteReview(id) {
   if (signedIn()) {
+    const courseId = Object.keys(cloudMine || {}).find((c) => cloudMine[c].id === id)
+    if (!courseId) return
     cloudReviews = cloudReviews.filter((r) => r.id !== id)
-    cloud.deleteReview(id).catch(() => {})
+    const { [courseId]: _gone, ...rest } = cloudMine
+    cloudMine = rest
+    cloud.deleteReview(authUser.uid, courseId).catch(undoOptimistic)
     emit()
     return
   }
@@ -570,15 +630,23 @@ export async function importLocalData() {
   }
   if (Object.keys(next).length) await cloud.saveProfile(uid, next)
 
+  // One at a time: each save reads your list to see whether it replaces one.
+  let failed = 0
   for (const r of reviews) {
-    await cloud.saveReview(uid, r).catch(() => {})
+    await cloud.saveReview(uid, r).catch((err) => {
+      failed += 1
+      console.warn('[clearpath] a review from this browser did not move:', err?.message)
+    })
   }
   for (const [schoolId, grades] of Object.entries(plans)) {
     if (PLAN_GRADES.some((g) => (grades?.[g] || []).length)) {
-      await cloud.savePlan(uid, schoolId, normalisePlan(grades)).catch(() => {})
+      await cloud.savePlan(uid, schoolId, normalisePlan(grades)).catch(() => {
+        failed += 1
+      })
     }
   }
-  dismissCarryOver()
+  // Keep offering until everything has made it, rather than drop what did not.
+  if (!failed) dismissCarryOver()
 }
 
 export function dismissCarryOver() {

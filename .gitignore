@@ -4,3 +4,4 @@ dist
 share
 worker/node_modules
 worker/.wrangler
+firestore-debug.log

@@ -29,7 +29,7 @@ export function SignIn({ onSignIn }) {
   const points = [
     ['It follows you', 'Your reviews and your four year plan show up on your phone, your laptop, the library computer.', 'globe', '#2F7BEA'],
     ['You keep control', 'You can edit or delete anything you wrote, because the account knows it was yours.', 'pen', '#12A37F'],
-    ['Still anonymous', 'Reviews post without your name unless you choose to sign one. Other students never see who wrote what.', 'hands', '#B44FD6'],
+    ['Still anonymous', 'Reviews post without your name unless you choose to sign one. Nothing other students can see ties a review to your account.', 'hands', '#B44FD6'],
   ]
 
   // The button appears twice, so whoever reads to the end does not scroll back up.

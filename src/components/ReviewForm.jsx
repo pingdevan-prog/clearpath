@@ -694,7 +694,7 @@ function PostStep({
               <span className="min-w-0">
                 <span className="block text-[14.5px] font-semibold text-ink">Anonymous</span>
                 <span className="block text-[12.5px] leading-snug text-muted">
-                  Shows as Anonymous. Nobody sees it was you.
+                  Shows as Anonymous. Your name and account are not on it.
                 </span>
               </span>
             </button>

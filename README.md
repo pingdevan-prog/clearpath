@@ -119,18 +119,46 @@ rules are what protect the data.
 ### What an account stores
 
 ```
-users/{uid}                 your profile and your schools   — only you can read it
-reviews/{uid}__{courseId}   one review per class per person — anyone can read
-plans/{uid}__{schoolId}     your four year plan             — only you can read it
+users/{uid}                  your profile and your schools        only you can read it
+reviewPages/{schoolId}__{n}  every review at a school, 500 a page  anyone can read
+myReviews/{uid}              which of those reviews are yours      only you can read it
+plans/{uid}__{schoolId}      your four year plan                  only you can read it
 ```
 
-Two consequences worth knowing. The review id contains your account id, which is what
-stops one person reviewing the same class ten times. And profiles are private precisely
-so an anonymous review cannot be traced back to a name — to anyone reading the database,
-an account id is an opaque string.
+A public review has a random id and carries no account id, no timestamp and no
+profile. A signed one adds a name and an avatar colour, nothing else. Reviews share
+pages instead of having a document each, because Firestore shows anyone who can read
+a document when it was created and last changed. One document per review would let
+someone line up the reviews a student posted in one sitting and tie an anonymous one
+to a signed one. `myReviews/{uid}` is what lets you edit and delete your own reviews
+and nobody else's, and what limits everyone to one review per class.
+`firestore.rules` enforces all of it and explains how.
+
+What is left: someone watching the site at the moment you post sees a review appear,
+and Firestore lets anyone read a page as it was up to an hour earlier. So reviews
+posted in one sitting can still be guessed at for about an hour, by someone looking
+for it. After that, nothing ties them together. And the project owner can see every
+`myReviews` list in the Firebase console.
+
+Reviews used to be stored at `reviews/{uid}__{courseId}`, with the account id in
+public. Each one moves into a review page by itself the next time its author signs in.
+Switching an existing project over takes two rule publishes around one deploy:
+`rollout/PUBLISH.md` has the steps.
 
 Signing in for the first time on a browser that already had reviews in it offers to move
 them into the account.
+
+### Testing the rules
+
+`tests/` runs the security rules and the app's own `store.js` and `cloud.js` against
+the Firestore emulator, including the attempts the rules must refuse. It needs Java 21
+or newer. This starts the emulator, runs the tests and stops it again:
+
+```bash
+npx firebase-tools emulators:exec --only firestore --project demo-clearpath "npm test"
+```
+
+With an emulator already running, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm test` is enough.
 
 ## The schedule advisor
 

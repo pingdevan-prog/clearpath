@@ -235,7 +235,7 @@ export function ProfileView({
                   {authUser ? 'Tied to your account.' : 'On this device.'}
                 </span>{' '}
                 {authUser
-                  ? 'Your profile, reviews and plan are saved to your Google account, so they follow you to any device. Other students never see which account wrote a review.'
+                  ? 'Your profile, reviews and plan are saved to your Google account, so they follow you to any device. A review carries no account id, and the list of which ones are yours is private: you and whoever runs Clearpath can see it, other students cannot.'
                   : 'Your profile and reviews are stored in this browser, not on a server.'}
               </li>
             </ul>
