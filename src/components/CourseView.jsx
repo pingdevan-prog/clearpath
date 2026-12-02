@@ -10,6 +10,7 @@ import {
   Icon,
   LevelPill,
   NeedsMoreReviews,
+  ReviewLock,
   SampleChip,
   ScoreBar,
   TagRow,
@@ -21,6 +22,9 @@ export function CourseView({ course, stats, reviews, compared, onToggleCompare, 
   const s = stats
   const withNotes = reviews.filter((r) => r.note)
   const visible = showAll ? reviews : reviews.slice(0, 6)
+  // Only a class that has reviews has anything to lock.
+  const locked = s.locked && s.count > 0
+  const counted = `${s.count} ${s.count === 1 ? 'review' : 'reviews'}`
 
   return (
     <div className="wrap py-5 sm:py-8">
@@ -62,7 +66,14 @@ export function CourseView({ course, stats, reviews, compared, onToggleCompare, 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
         {/* Scores */}
         <section className="card p-5">
-          {s.hasEnough ? (
+          {locked ? (
+            <ReviewLock
+              className="py-6"
+              title={`${counted} of this class`}
+              body="Write one review of any class you have taken and the scores and reviews here open up."
+              onWrite={() => onWrite(null)}
+            />
+          ) : s.hasEnough ? (
             <>
               <TakeAgainDial share={s.takeAgain} count={s.takeAgainCount} />
               <div className="mt-6 space-y-4">
@@ -169,7 +180,7 @@ export function CourseView({ course, stats, reviews, compared, onToggleCompare, 
       <section className="mt-9">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="text-[20px] font-bold text-ink">
-            {reviews.length ? `${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : 'Reviews'}
+            {locked ? counted : reviews.length ? `${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : 'Reviews'}
           </h2>
           {withNotes.length > 0 && (
             <span className="text-[13px] text-muted">
@@ -178,7 +189,12 @@ export function CourseView({ course, stats, reviews, compared, onToggleCompare, 
           )}
         </div>
 
-        {!reviews.length ? (
+        {locked ? (
+          <p className="mt-2 flex items-center gap-2 text-[14px] text-muted">
+            <Icon name="lock" size={16} />
+            Locked until you review a class.
+          </p>
+        ) : !reviews.length ? (
           <div className="card mt-3 px-5 py-10 text-center">
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-brand-ink">
               <Icon name="pen" size={22} />

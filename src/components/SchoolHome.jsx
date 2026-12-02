@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { CATALOG_SOURCE, DEPARTMENTS } from '../data/courses'
 import { GRADE_LEVELS, LEVELS, MIN_REVIEWS, deptHue, deptShort, verdictFor } from '../lib/metrics'
 import { creditLabel, gradeLabel } from '../lib/stats'
-import { CompareButton, DeptBadge, Empty, Icon, LevelPill, MiniScores, SchoolTile } from './Bits'
+import { CompareButton, DeptBadge, Empty, Icon, LevelPill, MiniScores, ReviewLock, SchoolTile } from './Bits'
 
 const SORTS = [
   { value: 'name', label: 'A–Z' },
   { value: 'reviews', label: 'Most reviewed' },
-  { value: 'recommended', label: 'Most recommended' },
-  { value: 'easiest', label: 'Lightest load' },
-  { value: 'hardest', label: 'Hardest' },
+  { value: 'recommended', label: 'Most recommended', scored: true },
+  { value: 'easiest', label: 'Lightest load', scored: true },
+  { value: 'hardest', label: 'Hardest', scored: true },
 ]
 
 const PAGE = 40
@@ -18,6 +18,7 @@ export function SchoolHome({
   school,
   courses,
   statsByCourse,
+  locked,
   compare,
   onToggleCompare,
   onOpenCourse,
@@ -29,7 +30,10 @@ export function SchoolHome({
   const [level, setLevel] = useState(null)
   const [grade, setGrade] = useState(null)
   const [reviewedOnly, setReviewedOnly] = useState(false)
-  const [sort, setSort] = useState('reviews')
+  const [chosenSort, setSort] = useState('reviews')
+  // An order built from scores would give them away while they are locked.
+  const sorts = locked ? SORTS.filter((o) => !o.scored) : SORTS
+  const sort = sorts.some((o) => o.value === chosenSort) ? chosenSort : 'reviews'
   const [showFilters, setShowFilters] = useState(false)
   const [limit, setLimit] = useState(PAGE)
 
@@ -264,6 +268,15 @@ export function SchoolHome({
             </div>
           </section>
 
+          {locked ? (
+            <section className="card mt-8 px-5 py-8" aria-label="Reviews are locked">
+              <ReviewLock
+                title="Review one class to see the rest"
+                body="Scores and reviews stay locked until you have written one of your own. It takes about a minute, and then every review opens up."
+                onWrite={() => onWriteReview(null)}
+              />
+            </section>
+          ) : (
           <section className="mt-8" aria-labelledby="loved-title">
             <div className="flex items-end justify-between gap-3">
               <h2 id="loved-title" className="section-title">
@@ -311,6 +324,7 @@ export function SchoolHome({
               </div>
             )}
           </section>
+          )}
         </>
       )}
 
@@ -336,7 +350,7 @@ export function SchoolHome({
             onChange={(e) => setSort(e.target.value)}
             className="appearance-none rounded-full border border-line bg-surface py-1.5 pl-3 pr-8 text-[13px] font-semibold text-ink-2 transition-colors hover:border-brand/40"
           >
-            {SORTS.map((o) => (
+            {sorts.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -515,6 +529,16 @@ export function CourseCard({ course, stats, compared, onToggleCompare, onOpen, o
               <MiniScores averages={s.averages} delay={delay + 60} />
             </div>
           </>
+        ) : s.locked && s.count > 0 ? (
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[12.5px] font-semibold text-brand-deep">
+              <Icon name="lock" size={14} stroke={2.1} />
+              {s.count} {s.count === 1 ? 'review' : 'reviews'}, locked
+            </span>
+            <p className="clamp-2 mt-2 text-[13px] leading-relaxed text-muted">
+              {course.summary || 'The catalog does not publish a description for this course.'}
+            </p>
+          </div>
         ) : (
           <div>
             <div className="flex items-center gap-2">

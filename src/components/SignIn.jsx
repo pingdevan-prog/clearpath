@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Icon, Mark } from './Bits'
+import { About } from './About'
+import { Icon, Mark, prefersReducedMotion } from './Bits'
 
 /**
  * The front door once Firebase is configured. One button, because a sign-up
@@ -31,6 +32,25 @@ export function SignIn({ onSignIn }) {
     ['Still anonymous', 'Reviews post without your name unless you choose to sign one. Other students never see who wrote what.', 'hands', '#B44FD6'],
   ]
 
+  // The button appears twice, so whoever reads to the end does not scroll back up.
+  const button = (
+    <button
+      type="button"
+      onClick={go}
+      disabled={busy}
+      className="flex w-full items-center justify-center gap-3 rounded-full border border-line bg-surface px-5 py-3.5 text-[15.5px] font-semibold text-ink shadow-card transition-[border-color,box-shadow,transform] duration-200 hover:border-brand/40 hover:shadow-lift active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <GoogleG />
+      {busy ? 'Opening Google…' : 'Continue with Google'}
+    </button>
+  )
+  // Shown by both buttons, announced to screen readers once.
+  const problem = (announce) => error && (
+    <p className="mt-3 animate-rise-in rounded-2xl bg-warn-soft px-4 py-3 text-left text-[13px] leading-snug text-warn-ink" role={announce ? 'alert' : undefined}>
+      {error}
+    </p>
+  )
+
   return (
     <div className="flex min-h-screen flex-col">
       <div className="wrap flex-1 py-10 sm:py-16">
@@ -46,21 +66,20 @@ export function SignIn({ onSignIn }) {
             Sign in once and it is yours on every device.
           </p>
 
-          <button
-            type="button"
-            onClick={go}
-            disabled={busy}
-            className="mt-8 flex w-full items-center justify-center gap-3 rounded-full border border-line bg-surface px-5 py-3.5 text-[15.5px] font-semibold text-ink shadow-card transition-[border-color,box-shadow,transform] duration-200 hover:border-brand/40 hover:shadow-lift active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <GoogleG />
-            {busy ? 'Opening Google…' : 'Continue with Google'}
-          </button>
+          <div className="mt-8">{button}</div>
+          {problem(true)}
 
-          {error && (
-            <p className="mt-3 animate-rise-in rounded-2xl bg-warn-soft px-4 py-3 text-[13px] leading-snug text-warn-ink" role="alert">
-              {error}
-            </p>
-          )}
+          <a
+            href="#about"
+            onClick={(e) => {
+              e.preventDefault()
+              document.getElementById('about')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+            }}
+            className="mt-4 flex items-center justify-center gap-1 rounded-full py-2 text-[14.5px] font-semibold text-brand-ink transition-colors hover:text-brand-deep"
+          >
+            What is Clearpath?
+            <Icon name="chevron-down" size={17} stroke={2.2} />
+          </a>
 
           <div className="mt-9 space-y-4">
             {points.map(([title, body, icon, hue], i) => (
@@ -86,6 +105,11 @@ export function SignIn({ onSignIn }) {
           </p>
         </div>
       </div>
+
+      <About>
+        {button}
+        {problem(false)}
+      </About>
     </div>
   )
 }

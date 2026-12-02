@@ -22,6 +22,7 @@ export function PlanView({
   plan,
   profile,
   school,
+  locked,
   onAdd,
   onRemove,
   onMove,
@@ -112,6 +113,7 @@ export function PlanView({
             plan={plan}
             profile={profile}
             school={school}
+            locked={locked}
             onApplyPlan={onApplyPlan}
             onAddToPlan={onAdd}
             onRemoveFromPlan={onRemove}
@@ -395,7 +397,9 @@ function PlannedCourse({ course, grade, warnings, stats, onRemove, onMove, onOpe
             · {Math.round(s.takeAgain * 100)}% retake
           </span>
         )}
-        {!s.hasEnough && s.count > 0 && <span>· {s.count} of {MIN_REVIEWS} reviews</span>}
+        {!s.hasEnough && s.count > 0 && (
+          <span>· {s.locked ? `${s.count} ${s.count === 1 ? 'review' : 'reviews'}, locked` : `${s.count} of ${MIN_REVIEWS} reviews`}</span>
+        )}
       </div>
 
       {warnings.map((w) => (

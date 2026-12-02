@@ -11,7 +11,7 @@ import { REQUIREMENTS, bucketFor, tallyCredits } from '../data/graduation'
 import { GOALS, INTERESTS, RIGOR, tierForCollege } from '../data/pathways'
 import { buildNameIndex, coursesNamedIn, creditsOf } from './plan'
 import { buildPlan, rankCourses } from './advisor'
-import { MIN_REVIEWS } from './metrics'
+import { MIN_REVIEWS, currentGrade } from './metrics'
 import { PLAN_GRADES } from './store'
 
 const norm = (s) =>
@@ -105,8 +105,11 @@ export function readPrefs(text, current = {}) {
   return prefs
 }
 
+const LOCKED_LINE = 'Reviews are locked until you write one yourself, so I cannot use scores yet.'
+
 function reviewLine(stats) {
   if (!stats || !stats.hasEnough) {
+    if (stats?.locked && stats.count) return LOCKED_LINE
     return stats?.count
       ? `Only ${stats.count} of ${MIN_REVIEWS} reviews, so no scores yet.`
       : 'Nobody has reviewed it yet.'
@@ -243,7 +246,7 @@ export function answer(text, ctx) {
     const where = groupWord || deptWord || 'classes'
     if (!list.length) {
       return {
-        text: `No ${where === 'classes' ? 'class' : where} has ${MIN_REVIEWS} reviews yet, so I have nothing to rank. Clearpath hides scores under ${MIN_REVIEWS} reviews rather than guess.`,
+        text: ctx.locked ? LOCKED_LINE : `No ${where === 'classes' ? 'class' : where} has ${MIN_REVIEWS} reviews yet, so I have nothing to rank. Clearpath hides scores under ${MIN_REVIEWS} reviews rather than guess.`,
       }
     }
     return {
@@ -257,14 +260,15 @@ export function answer(text, ctx) {
   if (/\b(what should i take|recommend|suggest|good for me|ideas)\b/.test(t)) {
     const prefs = readPrefs(text, ctx.prefs)
     const taken = new Set(PLAN_GRADES.flatMap((g) => plan?.[g] || []))
-    const grade = profile?.grade || 10
+    const now = currentGrade(profile)
+    const grade = now >= 9 && now <= 12 ? now : 10
     const list = rankCourses(prefs, {
       statsByCourse,
       filter: (c) => !taken.has(c.id) && (!c.grades.length || c.grades.includes(grade)),
       limit: 6,
     })
     return {
-      text: `Based on what you have told me, these fit you best${profile?.grade ? ` for ${grade}th grade` : ''}:`,
+      text: `Based on what you have told me, these fit you best${grade === now ? ` for ${grade}th grade` : ''}:`,
       courses: list.map((r) => r.course),
       scored: list,
       prefs,

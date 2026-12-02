@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import * as store from './lib/store'
+import { lockAll, lockStats, mustReviewFirst } from './lib/gate'
 import { stageCrossed } from './lib/stages'
 import { COURSE_MAP } from './data/courses'
 import { AppShell } from './components/AppShell'
@@ -53,7 +54,11 @@ export default function App() {
   }, [])
 
   const courses = useMemo(() => store.getCourses(school?.id), [school?.id, version])
-  const statsByCourse = useMemo(() => store.getStatsByCourse(school?.id), [school?.id, version])
+  const locked = mustReviewFirst(profile) && store.reviewsLocked()
+  const statsByCourse = useMemo(() => {
+    const stats = store.getStatsByCourse(school?.id)
+    return locked ? lockAll(stats) : stats
+  }, [school?.id, version, locked])
   const compare = store.getCompare()
   const plan = useMemo(() => store.getPlan(school?.id), [school?.id, version])
 
@@ -61,8 +66,8 @@ export default function App() {
   // below, so the course detail data is prepared here rather than after them.
   const course = courseId ? store.getCourse(courseId) : null
   const reviews = useMemo(
-    () => (courseId && school ? store.getReviews(courseId, school.id) : []),
-    [courseId, school?.id, version]
+    () => (courseId && school && !locked ? store.getReviews(courseId, school.id) : []),
+    [courseId, school?.id, version, locked]
   )
 
   // --------------------------- signed in, or not yet ---------------------------
@@ -117,6 +122,7 @@ export default function App() {
           school={school}
           courses={courses}
           statsByCourse={statsByCourse}
+          locked={locked}
           compare={compare}
           onToggleCompare={(id) => store.toggleCompare(id)}
           onOpenCourse={(id) => go('course', id)}
@@ -132,12 +138,15 @@ export default function App() {
       {view === 'course' && course && (
         <CourseView
           course={course}
-          stats={statsByCourse[course.id] || store.getStats(course.id, school.id)}
+          stats={
+            statsByCourse[course.id] ||
+            (locked ? lockStats(store.getStats(course.id, school.id)) : store.getStats(course.id, school.id))
+          }
           reviews={reviews}
           compared={compare.includes(course.id)}
           onToggleCompare={() => store.toggleCompare(course.id)}
           onBack={() => go('browse')}
-          onWrite={(id) => go('write', id || course.id)}
+          onWrite={(id) => go('write', id)}
           onOpenCourse={(id) => go('course', id)}
         />
       )}
@@ -151,7 +160,7 @@ export default function App() {
           onSubmit={(input) => {
             const before = store.getMyReviews().length
             const { count } = store.addReview({ ...input, schoolId: school.id })
-            return { count, stage: stageCrossed(before, store.getMyReviews().length) }
+            return { count, stage: stageCrossed(before, store.getMyReviews().length), unlocked: before === 0 }
           }}
           onSeeProgress={() => go('you')}
           onCancel={() => go(writeCourseId ? 'course' : 'browse', writeCourseId)}
@@ -167,6 +176,7 @@ export default function App() {
           plan={plan}
           profile={profile}
           school={school}
+          locked={locked}
           onAdd={(grade, id) => store.addToPlan(grade, id, school.id)}
           onRemove={(grade, id) => store.removeFromPlan(grade, id, school.id)}
           onMove={(id, to) => store.movePlanCourse(id, to, school.id)}
@@ -184,6 +194,7 @@ export default function App() {
           onSetCompare={(next) => store.setCompare(next)}
           onOpenCourse={(id) => go('course', id)}
           onBrowse={() => go('browse')}
+          onWrite={() => go('write', null)}
         />
       )}
 

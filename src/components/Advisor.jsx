@@ -18,6 +18,7 @@ export function Advisor({
   plan,
   profile,
   school,
+  locked,
   onApplyPlan,
   onAddToPlan,
   onRemoveFromPlan,
@@ -27,7 +28,11 @@ export function Advisor({
   const [messages, setMessages] = useState([
     {
       from: 'bot',
-      text: `Hi${profile?.name ? ` ${profile.name.split(' ')[0]}` : ''}. I can read all 306 courses, their prerequisites, and every review students have written. ${
+      text: `Hi${profile?.name ? ` ${profile.name.split(' ')[0]}` : ''}. ${
+        locked
+          ? 'I can read all 306 courses, their prerequisites and your plan. Reviews are locked until you write one, so I cannot use scores yet.'
+          : 'I can read all 306 courses, their prerequisites, and every review students have written.'
+      } ${
         HAS_LLM
           ? 'Ask me anything about your schedule.'
           : 'Ask me anything, or start with one of these.'
@@ -45,8 +50,8 @@ export function Advisor({
   }, [messages, thinking])
 
   const ctx = useMemo(
-    () => ({ statsByCourse, plan, profile, prefs, school, onAddToPlan, onRemoveFromPlan }),
-    [statsByCourse, plan, profile, prefs, school, onAddToPlan, onRemoveFromPlan]
+    () => ({ statsByCourse, locked, plan, profile, prefs, school, onAddToPlan, onRemoveFromPlan }),
+    [statsByCourse, locked, plan, profile, prefs, school, onAddToPlan, onRemoveFromPlan]
   )
 
   // The conversation as the model sees it, kept alongside the rendered one.
@@ -146,7 +151,7 @@ export function Advisor({
           <Spark />
           <div>
             <h2 className="text-[15.5px] font-bold leading-tight text-ink">Schedule advisor</h2>
-            <p className="text-[12.5px] leading-tight text-muted">Reads your plan, the catalog and every review</p>
+            <p className="text-[12.5px] leading-tight text-muted">{locked ? 'Reads your plan and the catalog. Reviews are locked' : 'Reads your plan, the catalog and every review'}</p>
           </div>
         </div>
         {onClose && (

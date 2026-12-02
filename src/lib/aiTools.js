@@ -168,8 +168,12 @@ function resolveCourse({ course_id, course_name }) {
   return best
 }
 
+const LOCKED_NOTE =
+  'Reviews are LOCKED for this student until they review one class themselves. You have no scores to share.'
+
 function reviewSummary(stats) {
   if (!stats || !stats.count) return { reviews: 0, note: 'No reviews yet' }
+  if (stats.locked) return { reviews: stats.count, note: LOCKED_NOTE }
   if (!stats.hasEnough) {
     return { reviews: stats.count, note: `Only ${stats.count} of ${MIN_REVIEWS} reviews, scores hidden` }
   }
@@ -249,7 +253,7 @@ export function runTool(name, input, ctx) {
         courses: list.slice(0, limit).map((c) => brief(c, statsByCourse[c.id])),
         ...(filteredOnReviews
           ? {
-              note: `A difficulty or homework filter only matches courses with at least ${MIN_REVIEWS} reviews, so unreviewed courses are excluded. Search again without the filter if that looks too thin, and say which ones have no scores yet.`,
+              note: ctx.locked ? `${LOCKED_NOTE} Search again without the difficulty or homework filter.` : `A difficulty or homework filter only matches courses with at least ${MIN_REVIEWS} reviews, so unreviewed courses are excluded. Search again without the filter if that looks too thin, and say which ones have no scores yet.`,
             }
           : {}),
       }
@@ -355,7 +359,9 @@ export function runTool(name, input, ctx) {
       if (!list.length) {
         return {
           courses: [],
-          note: `No course matching that has ${MIN_REVIEWS} reviews yet, so there is nothing to rank. Say so rather than guessing.`,
+          note: ctx.locked
+            ? LOCKED_NOTE
+            : `No course matching that has ${MIN_REVIEWS} reviews yet, so there is nothing to rank. Say so rather than guessing.`,
         }
       }
       return { ranked_by: by, courses: list.slice(0, limit).map((r) => brief(r.course, statsByCourse[r.course.id])) }

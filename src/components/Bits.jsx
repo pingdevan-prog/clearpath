@@ -123,6 +123,18 @@ const ICONS = {
       <path d="M3.8 19.2c.6-3.2 2.6-5.1 5.2-5.1s4.6 1.9 5.2 5.1M14.4 14.4c.6-.3 1.4-.5 2.2-.5 2 0 3.5 1.4 3.9 3.9" />
     </>
   ),
+  compare: (
+    <>
+      <rect x="4" y="4.5" width="6.5" height="15" rx="2" />
+      <rect x="13.5" y="4.5" width="6.5" height="9.5" rx="2" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2.5" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </>
+  ),
   // Review stages
   steps: (
     <>
@@ -575,6 +587,23 @@ export function SampleBanner({ onOff }) {
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Stands in for scores and reviews until you have written one of your own. */
+export function ReviewLock({ title, body, onWrite, className = '' }) {
+  return (
+    <div className={`flex flex-col items-center text-center ${className}`}>
+      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-brand-ink">
+        <Icon name="lock" size={23} />
+      </span>
+      <h3 className="mt-4 text-[17px] font-bold text-ink">{title}</h3>
+      <p className="mx-auto mt-1.5 max-w-sm text-[14px] leading-relaxed text-muted">{body}</p>
+      <button type="button" className="btn-primary mt-5" onClick={onWrite}>
+        <Icon name="pen" size={17} />
+        Review a class to unlock
+      </button>
     </div>
   )
 }

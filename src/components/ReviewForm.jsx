@@ -79,7 +79,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
       note,
       anon,
     })
-    setDone({ id: course.id, name: course.name, count: result.count, stage: result.stage || null })
+    setDone({ id: course.id, name: course.name, count: result.count, stage: result.stage || null, unlocked: !!result.unlocked })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -815,6 +815,7 @@ function Confirmation({ done, onOpenCourse, onAgain, onSeeProgress }) {
       {stageOpen && (
         <StageUpModal
           stage={done.stage}
+          unlocked={done.unlocked}
           onClose={() => setStageOpen(false)}
           onSeeProgress={onSeeProgress && (() => {
             setStageOpen(false)
@@ -872,6 +873,13 @@ function Confirmation({ done, onOpenCourse, onAgain, onSeeProgress }) {
             } and this class starts showing scores to everyone.`
           : 'Your scores are now part of what every underclassman sees on this class.'}
       </p>
+
+      {done.unlocked && (
+        <p className="mt-4 inline-flex animate-rise-in items-center gap-2 rounded-full bg-brand-soft px-4 py-2 text-[14px] font-semibold text-brand-deep" style={{ animationDelay: '280ms' }}>
+          <Icon name="check" size={16} stroke={2.6} />
+          You unlocked every review
+        </p>
+      )}
 
       {done.count < MIN_REVIEWS && (
         <div className="mt-5 flex animate-rise-in gap-1.5" style={{ animationDelay: '300ms' }} aria-hidden>

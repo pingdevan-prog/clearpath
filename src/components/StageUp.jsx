@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { STAGES } from '../lib/stages'
-import { StageMedal } from './Bits'
+import { Icon, StageMedal } from './Bits'
 
 // Confetti in every stage colour, thrown out from behind the new badge.
 const CONFETTI = Array.from({ length: 16 }, (_, i) => {
@@ -18,7 +18,7 @@ const CONFETTI = Array.from({ length: 16 }, (_, i) => {
 })
 
 /** The moment a review carries you into a new stage. */
-export function StageUpModal({ stage, onClose, onSeeProgress }) {
+export function StageUpModal({ stage, unlocked = false, onClose, onSeeProgress }) {
   const keep = useRef(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -84,6 +84,13 @@ export function StageUpModal({ stage, onClose, onSeeProgress }) {
           You are now a {stage.name}
         </h2>
         <p className="mx-auto mt-2.5 max-w-[19rem] text-[15px] leading-relaxed text-ink-2">{stage.blurb}</p>
+
+        {unlocked && (
+          <p className="mx-auto mt-3 inline-flex items-center gap-2 rounded-full bg-brand-soft px-3.5 py-1.5 text-[13.5px] font-semibold text-brand-deep">
+            <Icon name="check" size={15} stroke={2.6} />
+            You unlocked every review
+          </p>
+        )}
 
         {/* Where you are on the trail */}
         <div className="mt-5 flex items-center justify-center gap-1.5" aria-hidden>

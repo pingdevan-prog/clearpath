@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { FACTORS, MIN_REVIEWS, NO_TONE, bandLabel, deptHue, deptShort, toneFor, verdictFor } from '../lib/metrics'
 import { creditLabel, gradeLabel } from '../lib/stats'
-import { DeptBadge, Empty, Icon, LevelPill, tick } from './Bits'
+import { DeptBadge, Empty, Icon, LevelPill, ReviewLock, tick } from './Bits'
 
 /** Two classes, side by side, on the things that decide it. */
-export function CompareView({ courses, statsByCourse, compare, onSetCompare, onOpenCourse, onBrowse }) {
+export function CompareView({ courses, statsByCourse, compare, onSetCompare, onOpenCourse, onBrowse, onWrite }) {
   const [picking, setPicking] = useState(null) // 0 | 1 | null
 
   const a = courses.find((c) => c.id === compare[0]) || null
@@ -61,6 +61,7 @@ export function CompareView({ courses, statsByCourse, compare, onSetCompare, onO
           sa={statsByCourse[a.id]}
           sb={statsByCourse[b.id]}
           onOpenCourse={onOpenCourse}
+          onWrite={onWrite}
         />
       ) : (
         <div className="card mt-4 px-5 py-10 text-center">
@@ -124,7 +125,7 @@ function Slot({ course, stats, onPick, onClear }) {
       </div>
       <div className="mt-auto pt-3">
         <span className="tone-text text-[12.5px] font-bold" style={{ '--tone': verdict.tone }}>
-          {verdict.text}
+          {stats?.locked && stats.count ? 'Locked' : verdict.text}
         </span>
         <span className="ml-1.5 text-[12px] text-muted">
           {stats?.count ? `· ${stats.count} reviews` : '· no reviews'}
@@ -220,8 +221,9 @@ function Picker({ courses, statsByCourse, taken, onPick, onClose }) {
   )
 }
 
-function Comparison({ a, b, sa, sb, onOpenCourse }) {
+function Comparison({ a, b, sa, sb, onOpenCourse, onWrite }) {
   const bothScored = sa.hasEnough && sb.hasEnough
+  const locked = sa.locked && (sa.count > 0 || sb.count > 0)
 
   return (
     <div className="mt-4 space-y-4">
@@ -243,6 +245,16 @@ function Comparison({ a, b, sa, sb, onOpenCourse }) {
             </div>
           ))}
         </div>
+        {locked ? (
+          <div className="px-5 py-8">
+            <ReviewLock
+              title="The scores are locked"
+              body="Review one class you have taken and you can compare these two on difficulty, homework, fun and whether they were worth it."
+              onWrite={onWrite}
+            />
+          </div>
+        ) : (
+        <>
         <Row label="Would take it again" first>
           {[
             [sa, a],
@@ -321,6 +333,8 @@ function Comparison({ a, b, sa, sb, onOpenCourse }) {
             </div>
           ))}
         </Row>
+        </>
+        )}
 
         <Row label="Prerequisite">
           {[a, b].map((c, i) => (
@@ -365,7 +379,7 @@ function Comparison({ a, b, sa, sb, onOpenCourse }) {
         </Row>
       </section>
 
-      {!bothScored && (
+      {!bothScored && !locked && (
         <p className="px-1 text-[13px] leading-relaxed text-muted">
           One of these does not have {MIN_REVIEWS} reviews yet, so its scores stay hidden. The
           catalog facts above still compare fine.

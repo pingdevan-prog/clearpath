@@ -226,6 +226,11 @@ export function ProfileView({
                 reviews a class shows words instead of numbers.
               </li>
               <li>
+                <span className="font-semibold text-ink-2">Review one to read the rest.</span> Students
+                in high school now see reviews and scores, sample ones included, once they have written
+                at least one.
+              </li>
+              <li>
                 <span className="font-semibold text-ink-2">
                   {authUser ? 'Tied to your account.' : 'On this device.'}
                 </span>{' '}

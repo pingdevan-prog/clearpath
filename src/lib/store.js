@@ -66,6 +66,7 @@ let authState = HAS_FIREBASE ? 'loading' : 'local'
 let authUser = null
 let cloudProfile = null
 let cloudReviews = []
+let cloudReviewsReady = false // false until the first answer arrives
 let cloudPlan = null
 let profileUnsub = null
 let schoolUnsubs = []
@@ -128,6 +129,7 @@ async function attachSchool(uid) {
   if (attachedSchool === activeSchool) return
   detachSchool()
   attachedSchool = activeSchool
+  cloudReviewsReady = false
   const school = activeSchool
   if (!school) {
     cloudReviews = []
@@ -149,6 +151,7 @@ async function attachSchool(uid) {
     cloud.watchReviews(school, (list) => {
       if (attachedSchool !== school) return
       cloudReviews = list
+      cloudReviewsReady = true
       emit()
     })
   )
@@ -363,6 +366,16 @@ export function getMyReviews() {
     return cloudReviews.filter((r) => r.uid === authUser.uid).sort((a, b) => b.createdAt - a.createdAt)
   }
   return [...reviews].sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/**
+ * Reviews stay locked until you have written one. While yours are still loading
+ * nothing is locked, because there is nothing loaded to hide, and a reviewer
+ * should not see a lock flash past on every visit.
+ */
+export function reviewsLocked() {
+  if (signedIn() && !cloudReviewsReady) return false
+  return getMyReviews().length === 0
 }
 
 export function getStats(courseId, schoolId) {
