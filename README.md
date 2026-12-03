@@ -141,9 +141,8 @@ for it. After that, nothing ties them together. And the project owner can see ev
 `myReviews` list in the Firebase console.
 
 Reviews used to be stored at `reviews/{uid}__{courseId}`, with the account id in
-public. Each one moves into a review page by itself the next time its author signs in.
-Switching an existing project over takes two rule publishes around one deploy:
-`rollout/PUBLISH.md` has the steps.
+public. Each one moves into a review page by itself the next time its author signs in,
+and until then only its author can read it.
 
 Signing in for the first time on a browser that already had reviews in it offers to move
 them into the account.

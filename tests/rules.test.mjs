@@ -7,9 +7,6 @@
 //   - One review per class per person, and only that person can change it.
 //   - The old uid-keyed `reviews` collection is readable only by each author,
 //     who can move their own review out of it without losing it.
-//
-// The same tests run against the final rules and the transition rules that go
-// out first, plus a few that only one of the two should pass.
 
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -29,7 +26,6 @@ import {
 import { denied, emulator, newId } from './emulator.mjs'
 
 const FINAL = process.env.RULES_FINAL || new URL('../firestore.rules', import.meta.url).pathname
-const STEP1 = new URL('../rollout/step1.rules', import.meta.url).pathname
 
 const PAGE = 'westlake__0'
 
@@ -485,14 +481,11 @@ function suite(name, rulesPath, project) {
       await setDoc(doc(owner, 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake', createdAt: 1 })
       const mine = await getDocs(query(collection(alice, 'reviews'), where('uid', '==', 'alice')))
       assert.equal(mine.size, 1)
-      // Step 1 keeps the old collection public on purpose, so the live site keeps working.
-      if (name.startsWith('final')) {
-        await denied(getDocs(query(collection(bob, 'reviews'), where('uid', '==', 'alice'))))
-        await denied(getDoc(doc(bob, 'reviews', 'alice__ap-biology')))
-        await denied(getDocs(query(collection(anon, 'reviews'), where('schoolId', '==', 'westlake'))))
-        await denied(getDocs(query(collection(bob, 'reviews'), where('schoolId', '==', 'westlake'))))
-        await denied(getDoc(doc(anon, 'reviews', 'alice__ap-biology')))
-      }
+      await denied(getDocs(query(collection(bob, 'reviews'), where('uid', '==', 'alice'))))
+      await denied(getDoc(doc(bob, 'reviews', 'alice__ap-biology')))
+      await denied(getDocs(query(collection(anon, 'reviews'), where('schoolId', '==', 'westlake'))))
+      await denied(getDocs(query(collection(bob, 'reviews'), where('schoolId', '==', 'westlake'))))
+      await denied(getDoc(doc(anon, 'reviews', 'alice__ap-biology')))
     })
 
     test("nobody can delete someone else's old review", async () => {
@@ -513,29 +506,15 @@ function suite(name, rulesPath, project) {
 }
 
 suite('final rules', FINAL, 'demo-rules-final')
-suite('step 1 rules', STEP1, 'demo-rules-step1')
 
-// ------------------------------------------- what only one ruleset allows
+describe('the old collection', () => {
+  const emu = emulator('demo-rules-legacy')
+  before(() => emu.loadRules(FINAL))
+  beforeEach(() => emu.clear())
+  after(() => emu.close())
 
-describe('the difference between step 1 and the final rules', () => {
-  const finalEmu = emulator('demo-diff-final')
-  const stepEmu = emulator('demo-diff-step1')
-  before(async () => {
-    await finalEmu.loadRules(FINAL)
-    await stepEmu.loadRules(STEP1)
-  })
-  beforeEach(async () => {
-    await finalEmu.clear()
-    await stepEmu.clear()
-  })
-  after(async () => {
-    await finalEmu.close()
-    await stepEmu.close()
-  })
-
-  // What the site that is live today does, so it keeps working until the new code is out.
-  const oldSiteWrite = (db) =>
-    setDoc(doc(db, 'reviews', 'alice__ap-biology'), {
+  test('the site from before the move can no longer read or post there', async () => {
+    const write = setDoc(doc(emu.dbAs('alice'), 'reviews', 'alice__ap-biology'), {
       ...review(),
       uid: 'alice',
       schoolId: 'westlake',
@@ -543,30 +522,14 @@ describe('the difference between step 1 and the final rules', () => {
       createdAt: 1,
       updatedAt: 1,
     })
-
-  test('step 1 still lets the old site read and post', async () => {
-    await oldSiteWrite(stepEmu.dbAs('alice'))
-    const snap = await getDocs(query(collection(stepEmu.dbAs(null), 'reviews'), where('schoolId', '==', 'westlake')))
-    assert.equal(snap.size, 1)
+    await denied(write)
+    await setDoc(doc(emu.admin(), 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake' })
+    await denied(getDocs(query(collection(emu.dbAs(null), 'reviews'), where('schoolId', '==', 'westlake'))))
   })
+})
 
-  test('the final rules shut the old collection for everyone but each author', async () => {
-    await denied(oldSiteWrite(finalEmu.dbAs('alice')))
-    await setDoc(doc(finalEmu.admin(), 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake' })
-    await denied(getDocs(query(collection(finalEmu.dbAs(null), 'reviews'), where('schoolId', '==', 'westlake'))))
-  })
-
-  test('both rule files are pure ASCII', () => {
-    for (const path of [FINAL, STEP1]) {
-      const text = readFileSync(path, 'utf8')
-      const bad = [...text].findIndex((ch) => ch.charCodeAt(0) > 127)
-      assert.equal(bad, -1, `${path} has a non-ASCII character at offset ${bad}`)
-    }
-  })
-
-  test('step 1 differs from the final rules only inside the legacy block', () => {
-    const strip = (path) =>
-      readFileSync(path, 'utf8').replace(/\/\/ >>> legacy[\s\S]*?\/\/ <<< legacy/, '').replace(/^\/\/ STEP 1[^\n]*\n/gm, '')
-    assert.equal(strip(STEP1), strip(FINAL))
-  })
+test('firestore.rules is pure ASCII', () => {
+  const text = readFileSync(FINAL, 'utf8')
+  const bad = [...text].findIndex((ch) => ch.charCodeAt(0) > 127)
+  assert.equal(bad, -1, `${FINAL} has a non-ASCII character at offset ${bad}`)
 })

@@ -251,12 +251,13 @@ describe('store and cloud against the emulator', () => {
     assert.deepEqual(entries.map((e) => e.note), ['newer'])
   })
 
-  test('if the new rules are not published yet, nothing is lost and nothing pretends to be saved', async () => {
-    // The rules that are live today know nothing about reviewPages.
+  test('a post the rules refuse is taken back, and nothing is lost', async () => {
+    // The rules from before reviews moved into pages (the parent of 6bc13b0) know
+    // nothing about reviewPages, so every new post is refused.
     const dir = mkdtempSync(join(tmpdir(), 'clearpath-rules-'))
-    const live = join(dir, 'live.rules')
-    writeFileSync(live, execFileSync('git', ['show', 'HEAD:firestore.rules'], { cwd: new URL('..', import.meta.url).pathname }))
-    await emu.loadRules(live)
+    const oldRules = join(dir, 'old.rules')
+    writeFileSync(oldRules, execFileSync('git', ['show', '6bc13b0~1:firestore.rules'], { cwd: new URL('..', import.meta.url).pathname }))
+    await emu.loadRules(oldRules)
     try {
       await setDoc(doc(owner, 'reviews', 'alice__ap-biology'), { ...input(), uid: 'alice', author: null, createdAt: 1 })
       await signInAs('alice')
