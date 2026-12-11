@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:share": "vite build && node scripts/build-standalone.mjs && mkdir -p docs && cp share/index.html docs/index.html",
-    "test": "node --test --test-timeout=60000 'tests/*.test.mjs'"
+    "test": "node --test --test-timeout=60000 'tests/*.test.mjs'",
+    "auth-helper": "node scripts/fetch-auth-helper.mjs"
   },
   "dependencies": {
     "firebase": "^11.10.0",

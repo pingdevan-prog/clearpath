@@ -14,9 +14,17 @@
 // switches to Google sign-in and synced accounts on the next build.
 // ---------------------------------------------------------------------------
 
+// On clearpathclasses.com, sign-in runs through that same domain, so Google's
+// account picker names Clearpath's own address instead of the Firebase
+// project. It needs the helper pages in docs/__/auth (`npm run auth-helper`).
+// Everywhere else, the dev server and the old github.io address, keeps
+// Firebase's default helper.
+const OWN_DOMAIN = 'clearpathclasses.com'
+const onOwnDomain = typeof window !== 'undefined' && window.location.hostname === OWN_DOMAIN
+
 export const firebaseConfig = {
   apiKey: 'AIzaSyAio0qtNGuDF-cNbirl-BfCSxiQIqsipmU',
-  authDomain: 'clearpath-96f1c.firebaseapp.com',
+  authDomain: onOwnDomain ? OWN_DOMAIN : 'clearpath-96f1c.firebaseapp.com',
   projectId: 'clearpath-96f1c',
   storageBucket: 'clearpath-96f1c.firebasestorage.app',
   messagingSenderId: '372672134877',

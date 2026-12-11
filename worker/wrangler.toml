@@ -19,4 +19,4 @@ enabled = true
 [vars]
 # Only these origins may call the worker. Anything else is refused, so the
 # worker cannot be used as somebody else's free Claude proxy.
-ALLOWED_ORIGINS = "https://pingdevan-prog.github.io,http://localhost:5190,http://127.0.0.1:5190"
+ALLOWED_ORIGINS = "https://clearpathclasses.com,https://www.clearpathclasses.com,https://pingdevan-prog.github.io,http://localhost:5190,http://127.0.0.1:5190"
