@@ -12,10 +12,17 @@ enters lives in their own browser.
 
 ## Live site
 
-**https://pingdevan-prog.github.io/clearpath/**
+**https://clearpathclasses.com**
 
 Served by GitHub Pages out of `docs/index.html`, which is the whole app inlined into
-one file. To update the live site:
+one file. The domain is registered at Porkbun, verified in GitHub's account settings,
+and set in the repo's Pages settings (`docs/CNAME`); the old
+`pingdevan-prog.github.io/clearpath` address forwards to it.
+
+On clearpathclasses.com, Google sign-in runs through the site's own domain, using
+Firebase's helper pages copied into `docs/__/auth` (`npm run auth-helper` refreshes
+them if sign-in ever breaks). That needs `https://clearpathclasses.com/__/auth/handler`
+listed as a redirect URI on the project's OAuth client in Google Cloud. To update the live site:
 
 ```bash
 npm run build:share
@@ -108,8 +115,9 @@ year plan are saved to your account and follow you to any device.
 6. **Firestore Database → Rules** → paste the whole of `firestore.rules` from this repo →
    Publish. This step is not optional: it is the only thing standing between your database
    and the open internet.
-7. **Authentication → Settings → Authorized domains** → add `pingdevan-prog.github.io`,
-   so sign-in works on the live site and not just on localhost.
+7. **Authentication → Settings → Authorized domains** → add `clearpathclasses.com`,
+   `www.clearpathclasses.com` and `pingdevan-prog.github.io`, so sign-in works on the
+   live site and not just on localhost.
 8. `npm run build:share`, commit, push.
 
 The config values in step 5 are **not secrets**. Every Firebase web app ships them in its
