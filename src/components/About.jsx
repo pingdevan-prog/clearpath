@@ -5,7 +5,7 @@ const CAN_DO = [
   ['Look up any class', 'See how hard it is, how much homework it gives, how fun it is and whether it was worth it. Each one is a score out of 10.', 'search', '#2F7BEA'],
   ['Compare two classes', 'When you only have room for one, put them next to each other.', 'compare', '#E08A1E'],
   ['Plan all four years', 'Drop classes into each grade and watch your credits add up toward graduation.', 'map', '#12A37F'],
-  ['Review what you took', 'It takes about a minute: one yes or no question, four sliders and a note if you want to leave one.', 'pen', '#E0457B'],
+  ['Review what you took', 'It takes about a minute: one yes or no question, four sliders, your weekly homework hours and a note if you want to leave one.', 'pen', '#E0457B'],
   ['Ask the advisor', 'An AI that looks through the catalog, the reviews and your plan. Tell it your major or how much homework you can handle. It can get things wrong, so check big decisions with your counselor.', 'sparkle', '#B44FD6'],
 ]
 
@@ -89,8 +89,8 @@ export function About({ children }) {
           <h2 className="text-[24px] font-bold text-ink">Ready to pick your classes?</h2>
           <div className="mt-5">{children}</div>
           <p className="mt-8 text-[12.5px] leading-relaxed text-muted">
-            Clearpath is not an official site of Westlake High School, Eanes ISD or any other school.
-            School names and logos belong to their schools.
+            Clearpath is not an official site of any high school. School names and logos belong to
+            their schools.
           </p>
         </div>
       </div>

@@ -73,7 +73,8 @@ file works opened straight off the disk, not just over http.
    load or hardest.
 4. **Open a class** — the share of students who would take it again, the four scores,
    what students tag it, the prerequisites, and the school's own course description.
-5. **Review a class** — four taps, one yes or no, and out. Everything else is optional.
+5. **Review a class** — one yes or no, four sliders and the weekly homework hours, all
+   required. The grade, the tags and the note are optional.
 6. **Compare two classes** — side by side on the things that actually decide it, with
    one plain sentence summing up the trade.
 

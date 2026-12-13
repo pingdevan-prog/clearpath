@@ -192,6 +192,11 @@
     @apply btn border border-line bg-surface text-ink-2 hover:border-brand/40 hover:text-brand-ink;
   }
 
+  /* Not ready yet, but still answers a click by showing what is missing. */
+  .btn-primary[aria-disabled='true'] {
+    @apply opacity-60 shadow-none;
+  }
+
   .btn-primary:disabled,
   .btn-ghost:disabled {
     @apply cursor-not-allowed opacity-40 shadow-none active:scale-100;
@@ -333,6 +338,12 @@
   from {
     opacity: 0;
   }
+}
+
+/* The review form has its own bottom bar. The tabs step aside so the raised
+   Plan button does not peek out above it. */
+body:has([data-step-bar]) [data-tab-bar] {
+  visibility: hidden;
 }
 
 /* ---------- Range slider: built for thumbs ----------

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PLAN_GRADES } from '../lib/store'
 import { buildNameIndex, creditsOf, warningsFor } from '../lib/plan'
-import { PLAN_NAME, PLAN_URL, REQUIREMENTS, TOTAL_CREDITS, tallyCredits } from '../data/graduation'
+import { REQUIREMENTS, TOTAL_CREDITS, tallyCredits } from '../data/graduation'
 import { MIN_REVIEWS, deptHue, deptShort, verdictFor } from '../lib/metrics'
 import { gradeLabel } from '../lib/stats'
 import { DeptBadge, Empty, Icon, LevelPill, tick } from './Bits'
@@ -180,21 +180,6 @@ export function PlanView({
           onClose={() => setPicking(null)}
         />
       )}
-
-      <p className="mt-8 text-[12px] leading-relaxed text-muted">
-        Credits are checked against the{' '}
-        <a
-          href={PLAN_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="font-semibold text-brand-ink underline decoration-brand/30 underline-offset-2 hover:decoration-brand"
-        >
-          {PLAN_NAME}
-        </a>{' '}
-        plan Westlake publishes, {TOTAL_CREDITS} credits in all. Which course counts for which
-        requirement has exceptions this app does not know, so treat this as a draft to bring to your
-        counselor, not as the final word.
-      </p>
     </div>
   )
 }

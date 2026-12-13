@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CATALOG_SOURCE, DEPARTMENTS } from '../data/courses'
+import { DEPARTMENTS } from '../data/courses'
 import { GRADE_LEVELS, LEVELS, MIN_REVIEWS, deptHue, deptShort, verdictFor } from '../lib/metrics'
 import { creditLabel, gradeLabel } from '../lib/stats'
 import { CompareButton, DeptBadge, Empty, Icon, LevelPill, MiniScores, ReviewLock, SchoolTile } from './Bits'
@@ -310,7 +310,7 @@ export function SchoolHome({
                 <div>
                   <p className="text-[16px] font-bold">No class has {MIN_REVIEWS} reviews yet.</p>
                   <p className="mt-1 text-[14px] leading-snug text-white/95">
-                    Scores unlock at {MIN_REVIEWS}. A thirty second review from you gets the first class there.
+                    Scores unlock at {MIN_REVIEWS}. A one minute review from you gets the first class there.
                   </p>
                 </div>
                 <button
@@ -399,20 +399,6 @@ export function SchoolHome({
           )}
         </>
       )}
-
-      <p className="mt-12 max-w-2xl text-[12.5px] leading-relaxed text-muted">
-        Course names, prerequisites, credits and descriptions come from the{' '}
-        <a
-          href={CATALOG_SOURCE.url}
-          target="_blank"
-          rel="noreferrer"
-          className="font-semibold text-brand-ink underline decoration-brand/30 underline-offset-2 hover:decoration-brand"
-        >
-          {CATALOG_SOURCE.school} course catalog
-        </a>{' '}
-        ({CATALOG_SOURCE.pulled}). Scores come from students. Clearpath is a student project and is not affiliated with
-        Eanes ISD.
-      </p>
     </div>
   )
 }

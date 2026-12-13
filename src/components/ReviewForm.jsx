@@ -11,20 +11,24 @@ import {
   deptHue,
   gradeFor,
   highSchoolYears,
+  missingAnswers,
   profileClassYear,
   toneFor,
 } from '../lib/metrics'
 import { ordinal } from '../lib/stats'
-import { Avatar, BackButton, DeptBadge, Empty, Icon, LevelPill, tick } from './Bits'
+import { Avatar, BackButton, DeptBadge, Empty, Icon, LevelPill, prefersReducedMotion, tick } from './Bits'
 import { StageUpModal } from './StageUp'
 
 const NOTE_LIMIT = 400
 const STEPS = ['Class', 'Scores', 'Details', 'Post']
 
+// The only keys that set a slider. Tabbing onto one must not count as an answer.
+const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', ' ']
+
 /**
- * Four steps, one question each screen. Only the class and "would you take it
- * again" are required; every score and every detail can be skipped, because a
- * review someone abandons helps nobody.
+ * Four steps, one question each screen. The yes or no, all four sliders and the
+ * weekly hours are required (missingAnswers in metrics.js). The grade, the tags
+ * and the note are not.
  */
 export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, onSubmit, onCancel, onOpenCourse, onSeeProgress }) {
   const [step, setStep] = useState(initialCourseId ? 1 : 0)
@@ -44,13 +48,17 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
   const [note, setNote] = useState('')
   const [anon, setAnon] = useState(true)
   const [done, setDone] = useState(null)
+  // Set when someone presses Continue too early, so the gaps light up.
+  const [nudged, setNudged] = useState(false)
 
   const course = courses.find((c) => c.id === courseId) || null
 
-  const canContinue =
-    (step === 0 && !!course) || (step === 1 && typeof takeAgain === 'boolean') || step === 2 || step === 3
+  const missing = missingAnswers({ takeAgain, scores, hours })
+  // What this screen still needs. The last one needs everything.
+  const gaps = missing.filter((m) => step === 3 || (step === 1 && m.step === 'scores') || (step === 2 && m.step === 'details'))
 
   const goTo = (next) => {
+    setNudged(false)
     setStep(next)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -65,6 +73,19 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
     setNote('')
     setAnon(true)
     setStep(0)
+  }
+
+  // Continue with something unanswered goes to the first gap instead of on.
+  const next = () => {
+    if (gaps.length) {
+      setNudged(true)
+      const ask = document.getElementById(`ask-${gaps[0].key}`)
+      ask?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+      ask?.querySelector('button, input')?.focus({ preventScroll: true })
+      return
+    }
+    if (step === 3) submit()
+    else goTo(step + 1)
   }
 
   const submit = () => {
@@ -113,8 +134,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
         <div className="mt-3 max-w-2xl">
           <h1 className="text-[27px] font-bold leading-tight text-ink sm:text-[34px]">Review a class you took</h1>
           <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
-            Takes about a minute. Rate the class, not the teacher. There is no field for that here, and that is on
-            purpose.
+            Takes about a minute. Every review directly helps other students.
           </p>
         </div>
 
@@ -135,6 +155,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
             <ScoreStep
               scores={scores}
               takeAgain={takeAgain}
+              nudged={nudged}
               setTakeAgain={setTakeAgain}
               onChange={(key, value) => setScores((prev) => ({ ...prev, [key]: value }))}
             />
@@ -143,6 +164,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
             <DetailStep
               hours={hours}
               setHours={setHours}
+              nudged={nudged}
               gradeTaken={gradeTaken}
               setGradeTaken={setGradeTaken}
               year={year}
@@ -174,7 +196,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
       </div>
 
       {/* ------------------------------------------- Sticky step controls */}
-      <div className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-surface/90 px-4 pt-3 shadow-bar backdrop-blur-xl backdrop-saturate-150 sm:px-7">
+      <div data-step-bar className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-surface/90 px-4 pt-3 shadow-bar backdrop-blur-xl backdrop-saturate-150 sm:px-7">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4">
           <button
             type="button"
@@ -185,24 +207,19 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
           </button>
 
           <div className="flex items-center gap-3">
-            {step === 1 && typeof takeAgain !== 'boolean' && (
-              <span className="hidden text-[12.5px] text-muted sm:block">
-                Answer the required question to continue
-              </span>
-            )}
-            {step === 2 && (
-              <button
-                type="button"
-                onClick={() => goTo(3)}
-                className="hidden text-[13px] font-medium text-muted underline underline-offset-4 hover:text-brand-ink sm:block"
-              >
-                Skip
-              </button>
-            )}
+            <span role="status" className={`text-right text-[12.5px] ${nudged ? 'font-semibold text-warn-ink' : 'text-muted'}`}>
+              {gaps.length > 0 && (
+                <>
+                  <span className="sm:hidden">{gaps.length} left</span>
+                  <span className="hidden sm:inline">Still to answer: {gaps.map((g) => g.label).join(', ')}</span>
+                </>
+              )}
+            </span>
             <button
               type="button"
-              disabled={!canContinue}
-              onClick={() => (step === 3 ? submit() : goTo(step + 1))}
+              disabled={step === 0 && !course}
+              aria-disabled={gaps.length > 0 || undefined}
+              onClick={next}
               className="btn-primary py-2.5"
             >
               {step === 3 ? 'Post review' : 'Continue'}
@@ -334,16 +351,16 @@ function ClassStep({ courses, statsByCourse, selected, onSelect }) {
 }
 
 /* ------------------------------------------------- Step 2: the sliders */
-function ScoreStep({ scores, takeAgain, setTakeAgain, onChange }) {
+function ScoreStep({ scores, takeAgain, nudged, setTakeAgain, onChange }) {
   return (
     <section>
       <h2 className="text-[21px] font-bold text-ink">Score the class</h2>
       <p className="mt-1.5 max-w-lg text-[14px] leading-relaxed text-muted">
-        Drag or tap anywhere on a track. Only the first question is required, the rest you can skip.
+        Drag or tap anywhere on a track. Answer all five to continue.
       </p>
 
       <div className="mt-6">
-        <TakeAgainCard value={takeAgain} onChange={setTakeAgain} />
+        <TakeAgainCard value={takeAgain} nudged={nudged} onChange={setTakeAgain} />
       </div>
 
       <div className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
@@ -352,6 +369,7 @@ function ScoreStep({ scores, takeAgain, setTakeAgain, onChange }) {
             key={factor.key}
             factor={factor}
             value={scores[factor.key]}
+            nudged={nudged}
             onChange={(v) => onChange(factor.key, v)}
             index={i}
           />
@@ -361,8 +379,8 @@ function ScoreStep({ scores, takeAgain, setTakeAgain, onChange }) {
   )
 }
 
-/** The one required answer, and the number every other screen leads with. */
-function TakeAgainCard({ value, onChange }) {
+/** The number every other screen leads with. */
+function TakeAgainCard({ value, nudged, onChange }) {
   const answered = typeof value === 'boolean'
   const pick = (v) => {
     tick(12)
@@ -370,18 +388,14 @@ function TakeAgainCard({ value, onChange }) {
   }
   return (
     <div
+      id="ask-takeAgain"
       className={`rounded-xl2 border bg-surface p-5 shadow-card transition-colors duration-300 ${
-        answered ? 'border-line' : 'border-brand/40'
+        answered ? 'border-line' : nudged ? 'border-warn/60' : 'border-brand/40'
       }`}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-ink">
-            Overall
-            <span className="rounded-md bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-brand-deep">
-              Required
-            </span>
-          </h3>
+          <h3 className="text-[15px] font-bold text-ink">Overall</h3>
           <p className="mt-0.5 text-[12.5px] leading-snug text-muted">
             Knowing what you know now, would you take this class again?
           </p>
@@ -420,7 +434,7 @@ function TakeAgainCard({ value, onChange }) {
       <div className="mt-3">
         <span
           className={`rounded-full px-2.5 py-1 text-[12.5px] font-semibold transition-colors duration-200 ${
-            !answered ? 'bg-sunk text-muted' : value ? 'bg-good-soft text-good-ink' : 'bg-warn-soft text-warn-ink'
+            !answered ? (nudged ? 'bg-warn-soft text-warn-ink' : 'bg-sunk text-muted') : value ? 'bg-good-soft text-good-ink' : 'bg-warn-soft text-warn-ink'
           }`}
         >
           {answered ? (value ? 'Glad I took it' : 'Wish I had not') : 'Not answered yet'}
@@ -430,7 +444,7 @@ function TakeAgainCard({ value, onChange }) {
   )
 }
 
-function FactorSlider({ factor, value, onChange, index }) {
+function FactorSlider({ factor, value, nudged, onChange, index }) {
   const answered = value != null
   const shown = answered ? value : 5
   const tone = answered ? toneFor(factor.key, shown) : 'color-mix(in oklab, rgb(var(--c-muted)) 55%, rgb(var(--c-surface)))'
@@ -442,8 +456,11 @@ function FactorSlider({ factor, value, onChange, index }) {
 
   return (
     <div
+      id={`ask-${factor.key}`}
       className={`animate-rise-in rounded-xl2 border p-5 transition-[background-color,border-color,box-shadow] duration-300 ${
-        answered ? 'border-line bg-surface shadow-card' : 'border-dashed border-line bg-surface/60'
+        answered
+          ? 'border-line bg-surface shadow-card'
+          : `border-dashed bg-surface/60 ${nudged ? 'border-warn/60' : 'border-line'}`
       }`}
       style={{ animationDelay: `${index * 55}ms` }}
     >
@@ -476,35 +493,24 @@ function FactorSlider({ factor, value, onChange, index }) {
           style={{ '--tone': tone, '--pct': `${pct}%` }}
           onChange={(e) => set(Number(e.target.value))}
           onPointerUp={(e) => set(Number(e.currentTarget.value))}
-          onKeyUp={(e) => set(Number(e.currentTarget.value))}
+          onKeyUp={(e) => SLIDER_KEYS.includes(e.key) && set(Number(e.currentTarget.value))}
         />
       </div>
 
-      <div className="flex items-center justify-between gap-3">
-        <span
-          className={`rounded-full px-2.5 py-1 text-[12.5px] font-semibold transition-colors duration-200 ${
-            answered ? 'tone-soft tone-text' : 'bg-sunk text-muted'
-          }`}
-          style={{ '--tone': tone }}
-        >
-          {answered ? bandLabel(factor.key, shown) : 'Not rated yet'}
-        </span>
-        {answered && (
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            className="text-[12.5px] font-medium text-muted underline underline-offset-4 hover:text-brand-ink"
-          >
-            Clear
-          </button>
-        )}
-      </div>
+      <span
+        className={`inline-block rounded-full px-2.5 py-1 text-[12.5px] font-semibold transition-colors duration-200 ${
+          answered ? 'tone-soft tone-text' : nudged ? 'bg-warn-soft text-warn-ink' : 'bg-sunk text-muted'
+        }`}
+        style={{ '--tone': tone }}
+      >
+        {answered ? bandLabel(factor.key, shown) : 'Not rated yet'}
+      </span>
     </div>
   )
 }
 
 /* ------------------------------------------- Step 3: context and tags */
-function DetailStep({ hours, setHours, gradeTaken, setGradeTaken, year, setYear, classYear, tags, toggleTag }) {
+function DetailStep({ hours, setHours, nudged, gradeTaken, setGradeTaken, year, setYear, classYear, tags, toggleTag }) {
   // With a class year, grade and school year are one answer: pick the year and
   // the grade is already right. Middle schoolers have no high school years yet,
   // so they, like everyone without a class year, answer the two separately.
@@ -513,17 +519,21 @@ function DetailStep({ hours, setHours, gradeTaken, setGradeTaken, year, setYear,
     <section>
       <h2 className="text-[21px] font-bold text-ink">A bit of context</h2>
       <p className="mt-1.5 max-w-lg text-[14px] leading-relaxed text-muted">
-        All optional. It helps people tell whether your review is about their situation.
+        Your weekly hours are required. The rest helps people tell whether your review fits their situation.
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Field label="Hours of work outside class" hint="per week">
+        <Field id="ask-hours" label="Hours of homework per week" hint="required" alert={nudged && !hours}>
           <div className="flex flex-wrap gap-2">
             {HOURS_BUCKETS.map((h) => (
               <button
                 key={h}
                 type="button"
-                onClick={() => setHours(hours === h ? null : h)}
+                onClick={() => {
+                  tick()
+                  setHours(h)
+                }}
+                aria-pressed={hours === h}
                 className={`chip ${hours === h ? 'chip-on' : ''}`}
               >
                 {h}
@@ -609,12 +619,12 @@ function DetailStep({ hours, setHours, gradeTaken, setGradeTaken, year, setYear,
   )
 }
 
-function Field({ label, hint, children }) {
+function Field({ id, label, hint, alert, children }) {
   return (
-    <div>
+    <div id={id}>
       <div className="flex items-baseline gap-2">
         <h3 className="text-[15px] font-bold text-ink">{label}</h3>
-        {hint && <span className="text-[12px] text-muted">{hint}</span>}
+        {hint && <span className={`text-[12px] ${alert ? 'font-semibold text-warn-ink' : 'text-muted'}`}>{hint}</span>}
       </div>
       <div className="mt-3">{children}</div>
     </div>
@@ -767,9 +777,6 @@ function PostStep({
               </div>
             )
           })}
-          {!answered.length && (
-            <p className="text-[13px] text-muted">No scores set, just your yes or no.</p>
-          )}
         </div>
 
         <div className="mt-4 border-t border-line pt-4 text-[12.5px] leading-relaxed text-muted">

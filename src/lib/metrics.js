@@ -2,7 +2,7 @@
 // What a Clearpath review measures, and what every number means in words.
 //
 // Four scores out of 10 and one yes/no. That is the whole review, by design —
-// a review you can finish in thirty seconds is a review people actually leave.
+// a review you can finish in a minute is a review people actually leave.
 //
 // Nothing here rates a teacher. There is no field for it, on purpose: teachers
 // change, sections change, and a class should be judged on the class.
@@ -138,6 +138,19 @@ export const COURSE_TAGS = [
 ]
 
 export const HOURS_BUCKETS = ['<1', '1–3', '3–5', '5+']
+
+/**
+ * What a review still has to answer before it can post, in the order the form
+ * asks. The yes or no, all four sliders and the weekly hours are required; the
+ * grade, the tags and the note are not.
+ */
+export function missingAnswers({ takeAgain, scores, hours }) {
+  return [
+    typeof takeAgain !== 'boolean' && { key: 'takeAgain', step: 'scores', label: 'Overall' },
+    ...FACTORS.map((f) => typeof scores?.[f.key] !== 'number' && { key: f.key, step: 'scores', label: f.label }),
+    !HOURS_BUCKETS.includes(hours) && { key: 'hours', step: 'details', label: 'Hours per week' },
+  ].filter(Boolean)
+}
 
 export const GRADE_LEVELS = [9, 10, 11, 12]
 

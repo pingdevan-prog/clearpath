@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Avatar, Logo, SchoolTile } from './Bits'
 
+// Plan sits in the middle and is the one filled tab: it is what the rest feeds into.
 const TABS = [
   { id: 'browse', label: 'Classes', icon: IconList },
-  { id: 'plan', label: 'Plan', icon: IconPlan },
   { id: 'compare', label: 'Compare', icon: IconCompare },
+  { id: 'plan', label: 'Plan', icon: IconPlan, main: true },
   { id: 'write', label: 'Review', icon: IconPen },
   { id: 'you', label: 'You', icon: IconPerson },
 ]
@@ -35,7 +36,7 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
 
       <main className="flex-1 pb-28 sm:pb-12">{children}</main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-surface/90 pb-safe shadow-bar backdrop-blur-xl backdrop-saturate-150 sm:hidden">
+      <nav data-tab-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-surface/90 pb-safe shadow-bar backdrop-blur-xl backdrop-saturate-150 sm:hidden">
         <div className="mx-auto flex max-w-md items-stretch px-1">
           {TABS.map((tab) => {
             const TabIcon = tab.icon
@@ -46,13 +47,15 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
                 type="button"
                 onClick={() => onNavigate(tab.id)}
                 aria-current={on ? 'page' : undefined}
-                className={`group relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] font-semibold transition-colors duration-200 ${
-                  on ? 'text-brand-ink' : 'text-muted'
-                }`}
+                className={`group relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] transition-colors duration-200 ${
+                  tab.main ? 'font-extrabold' : 'font-semibold'
+                } ${on || tab.main ? 'text-brand-ink' : 'text-muted'}`}
               >
                 <span
-                  className={`relative grid h-8 w-14 place-items-center rounded-full transition-[background-color,transform] duration-300 ease-out group-active:scale-90 ${
-                    on ? 'bg-brand-soft' : ''
+                  className={`relative grid place-items-center rounded-full transition-[background-color,box-shadow,transform] duration-300 ease-out group-active:scale-90 ${
+                    tab.main
+                      ? `-mt-4 h-12 w-12 bg-brand text-white ring-4 ${on ? 'ring-brand-soft' : 'ring-surface'}`
+                      : `h-8 w-14 ${on ? 'bg-brand-soft' : ''}`
                   }`}
                 >
                   <TabIcon active={on} />
@@ -106,10 +109,17 @@ function DesktopNav({ view, compareCount, onNavigate }) {
           type="button"
           onClick={() => onNavigate(tab.id)}
           aria-current={view === tab.id ? 'page' : undefined}
-          className={`relative inline-flex items-center rounded-full px-3.5 py-2 text-[14px] font-semibold transition-colors duration-200 ${
-            view === tab.id ? 'text-brand-deep' : 'text-muted hover:text-ink'
+          className={`relative inline-flex items-center rounded-full py-2 text-[14px] transition-[background-color,box-shadow,color] duration-200 ${
+            tab.main
+              ? `mx-1 gap-1.5 bg-brand px-3.5 font-bold md:mx-1.5 md:pl-3 md:pr-4 text-white hover:bg-brand-press ${view === tab.id ? 'ring-4 ring-brand-soft' : ''}`
+              : `px-2.5 font-semibold md:px-3.5 ${view === tab.id ? 'text-brand-deep' : 'text-muted hover:text-ink'}`
           }`}
         >
+          {tab.main && (
+            <span className="hidden md:block">
+              <IconPlan active={view === tab.id} />
+            </span>
+          )}
           {tab.label}
           {tab.id === 'compare' && compareCount > 0 && (
             <span
@@ -148,8 +158,8 @@ function SchoolSwitcher({ school, mySchools, onSwitch, onNavigate }) {
         className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-2.5 transition-colors hover:border-brand/40"
       >
         <SchoolTile school={school} size={26} />
-        <span className="sr-only sm:hidden">{school.short}</span>
-        <span className="hidden max-w-[9rem] truncate text-[13.5px] font-semibold text-ink sm:block">
+        <span className="sr-only md:hidden">{school.short}</span>
+        <span className="hidden max-w-[9rem] truncate text-[13.5px] font-semibold text-ink md:block">
           {school.short}
         </span>
         <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="2">

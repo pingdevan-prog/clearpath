@@ -211,36 +211,6 @@ export function ProfileView({
             />
           </div>
           <div className="p-5">
-            <h3 className="text-[15px] font-bold text-ink">How Clearpath handles reviews</h3>
-            <ul className="mt-2.5 space-y-2 text-[13.5px] leading-relaxed text-muted">
-              <li>
-                <span className="font-semibold text-ink-2">No teacher ratings.</span> The class is
-                rated, never the person teaching it. There is no field for it anywhere.
-              </li>
-              <li>
-                <span className="font-semibold text-ink-2">Anonymous by default.</span> Your name is
-                only attached if you turn it on for that review.
-              </li>
-              <li>
-                <span className="font-semibold text-ink-2">No thin averages.</span> Under three
-                reviews a class shows words instead of numbers.
-              </li>
-              <li>
-                <span className="font-semibold text-ink-2">Review one to read the rest.</span> Students
-                in high school now see reviews and scores, sample ones included, once they have written
-                at least one.
-              </li>
-              <li>
-                <span className="font-semibold text-ink-2">
-                  {authUser ? 'Tied to your account.' : 'On this device.'}
-                </span>{' '}
-                {authUser
-                  ? 'Your profile, reviews and plan are saved to your Google account, so they follow you to any device. A review carries no account id, and the list of which ones are yours is private: you and whoever runs Clearpath can see it, other students cannot.'
-                  : 'Your profile and reviews are stored in this browser, not on a server.'}
-              </li>
-            </ul>
-          </div>
-          <div className="p-5">
             {confirmReset ? (
               <div>
                 <h3 className="text-[15px] font-bold text-warn-ink">Erase everything?</h3>
