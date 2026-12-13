@@ -8,7 +8,7 @@
 // pick carries the reason it was picked, because advice you cannot interrogate
 // is not advice.
 //
-// Review scores feed straight in: "low workload" means the homework average
+// Review scores feed straight in: "low workload" means the typical homework score
 // students actually reported, not a guess from the course title.
 // ---------------------------------------------------------------------------
 
@@ -43,10 +43,10 @@ const AP_LEVELS = new Set(['AP', 'Post AP', 'Dual credit'])
 function reviewView(stats) {
   if (!stats || !stats.hasEnough) return null
   return {
-    difficulty: stats.averages.difficulty,
-    workload: stats.averages.workload,
-    fun: stats.averages.fun,
-    value: stats.averages.value,
+    difficulty: stats.typical.difficulty,
+    workload: stats.typical.workload,
+    fun: stats.typical.fun,
+    value: stats.typical.value,
     takeAgain: stats.takeAgain,
     count: stats.count,
   }

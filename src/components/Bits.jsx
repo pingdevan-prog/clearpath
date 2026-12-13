@@ -405,12 +405,12 @@ export function ScoreBar({ factorKey, value, delay = 0, size = 'md' }) {
 }
 
 /** The compact score strip on a course card. */
-export function MiniScores({ averages, delay = 0 }) {
+export function MiniScores({ typical, delay = 0 }) {
   const keys = ['difficulty', 'workload', 'fun']
   return (
     <div className="grid grid-cols-3 gap-3">
       {keys.map((key, i) => (
-        <MiniScore key={key} factorKey={key} value={averages[key]} delay={delay + i * 70} />
+        <MiniScore key={key} factorKey={key} value={typical[key]} delay={delay + i * 70} />
       ))}
     </div>
   )

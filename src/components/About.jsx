@@ -16,6 +16,11 @@ const RULES = [
   ['Review one to read the rest.', 'If you are in high school now, reviews and scores open up once you have reviewed at least one class yourself.'],
 ]
 
+const CHECKED = [
+  { note: 'Start the lab reports early. The tests are fair if you do the practice problems.', ok: true, result: 'Posted' },
+  { note: 'lol free gift cards at my site, click here!!', ok: false, result: 'Stopped as spam' },
+]
+
 /** What Clearpath is, for someone who has not signed up yet. `children` is the sign-up button. */
 export function About({ children }) {
   return (
@@ -51,6 +56,35 @@ export function About({ children }) {
               <ScoreBar factorKey="fun" value={7.9} delay={290} />
               <ScoreBar factorKey="value" value={8.6} delay={360} />
             </div>
+          </figure>
+        </div>
+
+        <div className="mt-16 grid gap-8 sm:mt-20 lg:grid-cols-2 lg:items-center lg:gap-16">
+          <div>
+            <h2 className="text-[24px] font-bold text-ink">AI moderation on every review</h2>
+            <p className="mt-3 max-w-[56ch] text-[16px] leading-relaxed text-ink-2">
+              Before a review posts, AI reads what was written and looks for spam, jokes, insults
+              and teachers' names. Anything suspicious waits for a person to check it. If something
+              still slips through, any student can report it.
+            </p>
+          </div>
+          <figure>
+            <ul className="space-y-3">
+              {CHECKED.map(({ note, ok, result }) => (
+                <li key={result} className="card flex items-center gap-4 p-4">
+                  <p className={`min-w-0 flex-1 text-[14.5px] leading-relaxed ${ok ? 'text-ink-2' : 'text-muted line-through'}`}>{note}</p>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-bold ${
+                      ok ? 'bg-good-soft text-good-ink' : 'bg-warn-soft text-warn-ink'
+                    }`}
+                  >
+                    <Icon name={ok ? 'check' : 'x'} size={13} stroke={2.6} />
+                    {result}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <figcaption className="mt-2.5 text-[13px] text-muted">Examples, not real reviews</figcaption>
           </figure>
         </div>
 

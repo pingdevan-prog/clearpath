@@ -15,11 +15,11 @@ import {
   profileClassYear,
   toneFor,
 } from '../lib/metrics'
+import { NOTE_LIMIT, REASONS } from '../lib/moderation'
 import { ordinal } from '../lib/stats'
 import { Avatar, BackButton, DeptBadge, Empty, Icon, LevelPill, prefersReducedMotion, tick } from './Bits'
 import { StageUpModal } from './StageUp'
 
-const NOTE_LIMIT = 400
 const STEPS = ['Class', 'Scores', 'Details', 'Post']
 
 // The only keys that set a slider. Tabbing onto one must not count as an answer.
@@ -50,6 +50,9 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
   const [done, setDone] = useState(null)
   // Set when someone presses Continue too early, so the gaps light up.
   const [nudged, setNudged] = useState(false)
+  // While the review is being checked, and what came back if it did not post.
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState(null) // { reasons } or { error }
 
   const course = courses.find((c) => c.id === courseId) || null
 
@@ -59,6 +62,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
 
   const goTo = (next) => {
     setNudged(false)
+    setProblem(null)
     setStep(next)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -88,20 +92,23 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
     else goTo(step + 1)
   }
 
-  const submit = () => {
-    const result = onSubmit({
-      courseId: course.id,
-      scores,
-      takeAgain,
-      hours,
-      gradeTaken,
-      year,
-      tags,
-      note,
-      anon,
-    })
-    setDone({ id: course.id, name: course.name, count: result.count, stage: result.stage || null, unlocked: !!result.unlocked })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  const submit = async (sendAnyway = false) => {
+    if (busy) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      const result = await onSubmit(
+        { courseId: course.id, scores, takeAgain, hours, gradeTaken, year, tags, note, anon },
+        { sendAnyway }
+      )
+      if (result.status === 'fix') setProblem({ reasons: result.reasons })
+      else setDone({ ...result, id: course.id, name: course.name })
+    } catch (err) {
+      setProblem({ error: err.message })
+    } finally {
+      setBusy(false)
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    }
   }
 
   if (!courses.length) {
@@ -138,7 +145,15 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
           </p>
         </div>
 
-        <Progress step={step} onJump={(i) => i < step && goTo(i)} />
+        <Progress step={step} onJump={(i) => i < step && !busy && goTo(i)} />
+
+        {problem && (
+          <Problem
+            problem={problem}
+            onCheckAnswers={() => goTo(1)}
+            onSendAnyway={() => submit(true)}
+          />
+        )}
       </div>
 
       <div className="wrap mt-6">
@@ -201,6 +216,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
           <button
             type="button"
             onClick={() => (step === 0 ? onCancel() : goTo(step - 1))}
+            disabled={busy}
             className="btn-ghost py-2.5"
           >
             {step === 0 ? 'Cancel' : 'Back'}
@@ -217,12 +233,12 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
             </span>
             <button
               type="button"
-              disabled={step === 0 && !course}
+              disabled={busy || (step === 0 && !course)}
               aria-disabled={gaps.length > 0 || undefined}
               onClick={next}
               className="btn-primary py-2.5"
             >
-              {step === 3 ? 'Post review' : 'Continue'}
+              {busy ? 'Checking…' : step === 3 ? 'Post review' : 'Continue'}
               <Icon name={step === 3 ? 'check' : 'arrow-right'} size={17} stroke={2.3} />
             </button>
           </div>
@@ -666,8 +682,8 @@ function PostStep({
             placeholder="What the tests are actually like, what to start early, who the class is a good fit for. Please leave teachers out of it."
             className="field resize-y leading-relaxed"
           />
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="text-muted">Never about a teacher. The class only.</span>
+          <div className="mt-2 flex items-center justify-between gap-4 text-[12px]">
+            <span className="text-muted">Never about a teacher. AI checks it before it posts.</span>
             <span
               className={`tnum font-semibold ${left <= 20 ? 'text-warn-ink' : left <= 60 ? 'tone-text' : 'text-muted'}`}
               style={{ '--tone': RAMP[6] }}
@@ -793,6 +809,37 @@ function PostStep({
   )
 }
 
+/** Why the review has not posted, and what the author can do about it. */
+function Problem({ problem, onCheckAnswers, onSendAnyway }) {
+  return (
+    <div role="alert" className="mt-6 max-w-2xl animate-rise-in rounded-3xl bg-warn-soft p-5">
+      <h2 className="text-[16.5px] font-bold text-warn-ink">{problem.error ? 'That did not post' : 'Before this posts'}</h2>
+      {problem.error ? (
+        <p className="mt-1.5 text-[14.5px] leading-relaxed text-ink-2">{problem.error}</p>
+      ) : (
+        <>
+          {problem.reasons.map((r) => (
+            <p key={r} className="mt-1.5 text-[14.5px] leading-relaxed text-ink-2">
+              {REASONS[r].fix}
+            </p>
+          ))}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {problem.reasons.includes('mismatch') && (
+              <button type="button" className="chip" onClick={onCheckAnswers}>
+                Check my scores
+              </button>
+            )}
+            <button type="button" className="chip" onClick={onSendAnyway}>
+              It is right, send it
+            </button>
+          </div>
+          <p className="mt-2.5 text-[13px] text-muted">If you send it as it is, a person checks it before it posts.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
 /* ------------------------------------------------- Confirmation screen */
 // Dots that fly out of the check, only on the review that unlocks a class's scores.
 const BURST = Array.from({ length: 12 }, (_, i) => {
@@ -808,7 +855,8 @@ const BURST = Array.from({ length: 12 }, (_, i) => {
 })
 
 function Confirmation({ done, onOpenCourse, onAgain, onSeeProgress }) {
-  const crossed = done.count === MIN_REVIEWS
+  const held = done.status === 'held'
+  const crossed = !held && done.count === MIN_REVIEWS
   // A new stage gets its own moment, once the check has finished drawing.
   const [stageOpen, setStageOpen] = useState(false)
   useEffect(() => {
@@ -865,14 +913,16 @@ function Confirmation({ done, onOpenCourse, onAgain, onSeeProgress }) {
         className="mt-7 max-w-xl animate-rise-in text-[28px] font-bold leading-tight text-ink sm:text-[36px]"
         style={{ animationDelay: '160ms' }}
       >
-        You are the {ordinal(done.count)} student to review {done.name}.
+        {held ? 'Thank you. Your review is waiting for a check.' : `You are the ${ordinal(done.count)} student to review ${done.name}.`}
       </h1>
 
       <p
         className="mt-4 max-w-md animate-rise-in text-[16px] leading-relaxed text-ink-2"
         style={{ animationDelay: '240ms' }}
       >
-        {crossed
+        {held
+          ? `${done.name} will show it once it has been read. Until then you can find it on the You tab.`
+          : crossed
           ? `That makes three. ${done.name} now shows scores to everyone, and yours is what unlocked it.`
           : done.count < MIN_REVIEWS
           ? `${MIN_REVIEWS - done.count} more ${
@@ -888,7 +938,7 @@ function Confirmation({ done, onOpenCourse, onAgain, onSeeProgress }) {
         </p>
       )}
 
-      {done.count < MIN_REVIEWS && (
+      {!held && done.count < MIN_REVIEWS && (
         <div className="mt-5 flex animate-rise-in gap-1.5" style={{ animationDelay: '300ms' }} aria-hidden>
           {Array.from({ length: MIN_REVIEWS }).map((_, i) => (
             <span key={i} className={`h-2 w-8 rounded-full ${i < done.count ? 'bg-brand' : 'bg-line'}`} />

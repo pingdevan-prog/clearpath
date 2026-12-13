@@ -12,6 +12,9 @@ export function ProfileView({
   mySchools,
   activeSchool,
   myReviews,
+  held,
+  queueCount,
+  onOpenQueue,
   courseName,
   samplesOn,
   onSaveProfile,
@@ -19,6 +22,7 @@ export function ProfileView({
   onRemoveSchool,
   onAddSchools,
   onDeleteReview,
+  onDropHeld,
   onToggleSamples,
   onReset,
   onOpenCourse,
@@ -91,6 +95,26 @@ export function ProfileView({
           </div>
         </section>
 
+        {/* Moderators only */}
+        {queueCount != null && (
+          <button
+            type="button"
+            onClick={onOpenQueue}
+            className="card mt-4 flex w-full items-center gap-3.5 p-4 text-left transition-[border-color,transform] duration-200 hover:border-brand/40 active:scale-[0.99]"
+          >
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-ink">
+              <Icon name="flag" size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15.5px] font-bold text-ink">Reviews to check</span>
+              <span className="block text-[13px] text-muted">
+                {queueCount ? `${queueCount} waiting for you` : 'Nothing waiting'}
+              </span>
+            </span>
+            <Icon name="arrow-right" size={18} className="text-muted" />
+          </button>
+        )}
+
         <StageCard count={myReviews.length} />
 
         {/* Schools */}
@@ -146,7 +170,7 @@ export function ProfileView({
           <h2 className="text-[20px] font-bold text-ink">
             Your reviews {myReviews.length > 0 && <span className="tnum font-semibold text-muted">{myReviews.length}</span>}
           </h2>
-          {!myReviews.length ? (
+          {!myReviews.length && !held.length ? (
             <div className="card mt-3 px-5 py-10 text-center">
               <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-brand-soft text-brand-ink">
                 <Icon name="pen" size={22} />
@@ -158,43 +182,27 @@ export function ProfileView({
             </div>
           ) : (
             <div className="mt-3 space-y-3">
+              {held.map((h) => (
+                <MyReview
+                  key={h.id}
+                  review={h.entry}
+                  courseName={courseName}
+                  onOpen={onOpenCourse}
+                  state={h.status}
+                  action={h.status === 'waiting' ? 'Take it back' : 'Clear'}
+                  onAction={() => onDropHeld(h.id)}
+                />
+              ))}
               {myReviews.map((r, i) => (
-                <div key={r.id} className="card animate-rise-in p-4" style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }}>
-                  <div className="flex items-start gap-3">
-                    {COURSE_MAP[r.courseId] && <DeptBadge dept={COURSE_MAP[r.courseId].dept} size={38} />}
-                    <button type="button" onClick={() => onOpenCourse(r.courseId)} className="min-w-0 flex-1 text-left">
-                      <div className="truncate text-[15.5px] font-bold text-ink transition-colors hover:text-brand-ink">
-                        {courseName(r.courseId)}
-                      </div>
-                      <div className="mt-0.5 text-[12.5px] text-muted">
-                        {r.anon === false ? 'Posted with your name' : 'Posted anonymously'}
-                        {r.gradeTaken ? ` · ${ordinal(r.gradeTaken)} grade` : ''}
-                        {r.year ? ` · ${r.year}` : ''}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteReview(r.id)}
-                      className="shrink-0 rounded-full px-2 py-1 text-[12.5px] font-semibold text-muted transition-colors hover:bg-warn-soft hover:text-warn-ink"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                  <div className="mt-3.5 grid grid-cols-4 gap-3">
-                    {FACTORS.map((f) => {
-                      const v = r.scores?.[f.key]
-                      return (
-                        <div key={f.key}>
-                          <div className="tone-text tnum text-[16px] font-bold leading-none" style={{ '--tone': toneFor(f.key, v) }}>
-                            {typeof v === 'number' ? v : '–'}
-                          </div>
-                          <div className="mt-1 text-[12px] font-medium text-muted">{f.short}</div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  {r.note && <p className="mt-3 border-t border-line pt-3 text-[13.5px] leading-relaxed text-ink-2">{r.note}</p>}
-                </div>
+                <MyReview
+                  key={r.id}
+                  review={r}
+                  index={i}
+                  courseName={courseName}
+                  onOpen={onOpenCourse}
+                  action="Delete"
+                  onAction={() => onDeleteReview(r.id)}
+                />
               ))}
             </div>
           )}
@@ -247,6 +255,56 @@ export function ProfileView({
           </div>
         </section>
       </div>
+    </div>
+  )
+}
+
+/** One of your reviews. `state` is 'waiting' or 'declined' when it is not up for others to read. */
+function MyReview({ review, index = 0, courseName, onOpen, state, action, onAction }) {
+  return (
+    <div className="card animate-rise-in p-4" style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}>
+      <div className="flex items-start gap-3">
+        {COURSE_MAP[review.courseId] && <DeptBadge dept={COURSE_MAP[review.courseId].dept} size={38} />}
+        <button type="button" onClick={() => onOpen(review.courseId)} className="min-w-0 flex-1 text-left">
+          <div className="truncate text-[15.5px] font-bold text-ink transition-colors hover:text-brand-ink">
+            {courseName(review.courseId)}
+          </div>
+          <div className="mt-0.5 text-[12.5px] text-muted">
+            {state ? (
+              <span className={`font-semibold ${state === 'waiting' ? 'text-brand-ink' : 'text-warn-ink'}`}>
+                {state === 'waiting' ? 'Waiting for a check' : 'Not posted'}
+              </span>
+            ) : review.anon === false ? (
+              'Posted with your name'
+            ) : (
+              'Posted anonymously'
+            )}
+            {review.gradeTaken ? ` · ${ordinal(review.gradeTaken)} grade` : ''}
+            {review.year ? ` · ${review.year}` : ''}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={onAction}
+          className="shrink-0 rounded-full px-2 py-1 text-[12.5px] font-semibold text-muted transition-colors hover:bg-warn-soft hover:text-warn-ink"
+        >
+          {action}
+        </button>
+      </div>
+      <div className="mt-3.5 grid grid-cols-4 gap-3">
+        {FACTORS.map((f) => {
+          const v = review.scores?.[f.key]
+          return (
+            <div key={f.key}>
+              <div className="tone-text tnum text-[16px] font-bold leading-none" style={{ '--tone': toneFor(f.key, v) }}>
+                {typeof v === 'number' ? v : '–'}
+              </div>
+              <div className="mt-1 text-[12px] font-medium text-muted">{f.short}</div>
+            </div>
+          )
+        })}
+      </div>
+      {review.note && <p className="mt-3 border-t border-line pt-3 text-[13.5px] leading-relaxed text-ink-2">{review.note}</p>}
     </div>
   )
 }

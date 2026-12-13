@@ -11,6 +11,7 @@ import { CourseView } from './components/CourseView'
 import { ReviewForm } from './components/ReviewForm'
 import { CompareView } from './components/CompareView'
 import { ProfileView, SchoolsView } from './components/ProfileView'
+import { ModerationView } from './components/ModerationView'
 import { PlanView } from './components/PlanView'
 import { AuthLoading, CarryOverPrompt, SignIn } from './components/SignIn'
 import { SampleBanner, prefersReducedMotion } from './components/Bits'
@@ -60,6 +61,7 @@ export default function App() {
     return locked ? lockAll(stats) : stats
   }, [school?.id, version, locked])
   const compare = store.getCompare()
+  const queue = store.getQueue()
   const plan = useMemo(() => store.getPlan(school?.id), [school?.id, version])
 
   // Every hook has to run on every render, including the first-run screens
@@ -101,6 +103,7 @@ export default function App() {
       school={school}
       mySchools={mySchools}
       compareCount={compare.length}
+      queueCount={queue.length}
       onNavigate={(next) => go(next)}
       onSwitchSchool={(id) => {
         store.setActiveSchool(id)
@@ -144,6 +147,9 @@ export default function App() {
           }
           reviews={reviews}
           compared={compare.includes(course.id)}
+          canReport={store.canReport}
+          hasReported={store.hasReported}
+          onReport={store.reportReview}
           onToggleCompare={() => store.toggleCompare(course.id)}
           onBack={() => go('browse')}
           onWrite={(id) => go('write', id)}
@@ -157,10 +163,10 @@ export default function App() {
           statsByCourse={statsByCourse}
           initialCourseId={writeCourseId}
           profile={profile}
-          onSubmit={(input) => {
+          onSubmit={async (input, opts) => {
             const before = store.getMyReviews().length
-            const { count } = store.addReview({ ...input, schoolId: school.id })
-            return { count, stage: stageCrossed(before, store.getMyReviews().length), unlocked: before === 0 }
+            const answer = await store.addReview({ ...input, schoolId: school.id }, opts)
+            return { ...answer, stage: stageCrossed(before, store.getMyReviews().length), unlocked: locked && !store.reviewsLocked() }
           }}
           onSeeProgress={() => go('you')}
           onCancel={() => go(writeCourseId ? 'course' : 'browse', writeCourseId)}
@@ -204,6 +210,9 @@ export default function App() {
           mySchools={mySchools}
           activeSchool={school}
           myReviews={store.getMyReviews()}
+          held={store.getMyHeld()}
+          queueCount={store.isModerator() ? queue.length : null}
+          onOpenQueue={() => go('moderate')}
           courseName={(id) => store.getCourse(id)?.name || 'Unknown class'}
           samplesOn={samplesOn}
           onSaveProfile={(p) => store.saveProfile(p)}
@@ -214,11 +223,21 @@ export default function App() {
           onRemoveSchool={(id) => store.removeSchool(id)}
           onAddSchools={() => go('schools')}
           onDeleteReview={(id) => store.deleteReview(id)}
+          onDropHeld={(id) => store.dropHeld(id)}
           onToggleSamples={(on) => store.setSamplesEnabled(on)}
           onReset={() => store.resetEverything()}
           authUser={authUser}
           onSignOut={() => store.signOut()}
           onOpenCourse={(id) => go('course', id)}
+        />
+      )}
+
+      {view === 'moderate' && (
+        <ModerationView
+          queue={queue}
+          courseName={(id) => store.getCourse(id)?.name || 'Unknown class'}
+          onDecide={(id, action) => store.moderate(id, action)}
+          onBack={() => go('you')}
         />
       )}
 

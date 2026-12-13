@@ -10,9 +10,11 @@ const TABS = [
   { id: 'you', label: 'You', icon: IconPerson },
 ]
 
-export function AppShell({ view: screen, profile, school, mySchools, compareCount, onNavigate, onSwitchSchool, children }) {
-  // A course page belongs to Classes, the schools list to You.
-  const view = screen === 'course' ? 'browse' : screen === 'schools' ? 'you' : screen
+export function AppShell({ view: screen, profile, school, mySchools, compareCount, queueCount, onNavigate, onSwitchSchool, children }) {
+  // A course page belongs to Classes; the schools list and the review queue to You.
+  const view = screen === 'course' ? 'browse' : screen === 'schools' || screen === 'moderate' ? 'you' : screen
+  // Only a moderator ever has anything in the queue.
+  const counts = { compare: compareCount, you: queueCount }
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/80 backdrop-blur-xl backdrop-saturate-150">
@@ -22,7 +24,7 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
             <span className="sr-only">Go to classes</span>
           </button>
 
-          <DesktopNav view={view} compareCount={compareCount} onNavigate={onNavigate} />
+          <DesktopNav view={view} counts={counts} onNavigate={onNavigate} />
 
           <div className="flex items-center gap-2">
             <SchoolSwitcher school={school} mySchools={mySchools} onSwitch={onSwitchSchool} onNavigate={onNavigate} />
@@ -59,12 +61,12 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
                   }`}
                 >
                   <TabIcon active={on} />
-                  {tab.id === 'compare' && compareCount > 0 && (
+                  {counts[tab.id] > 0 && (
                     <span
-                      key={compareCount}
+                      key={counts[tab.id]}
                       className="absolute right-2 top-0 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[9.5px] font-bold text-white ring-2 ring-surface"
                     >
-                      {compareCount}
+                      {counts[tab.id]}
                     </span>
                   )}
                 </span>
@@ -79,7 +81,7 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
 }
 
 /** Desktop tabs. One pill slides under whichever tab is open. */
-function DesktopNav({ view, compareCount, onNavigate }) {
+function DesktopNav({ view, counts, onNavigate }) {
   const refs = useRef({})
   const [pill, setPill] = useState(null)
 
@@ -91,7 +93,7 @@ function DesktopNav({ view, compareCount, onNavigate }) {
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [view, compareCount])
+  }, [view, counts.compare, counts.you])
 
   return (
     <nav className="relative hidden items-center gap-0.5 rounded-full p-1 sm:flex">
@@ -121,12 +123,12 @@ function DesktopNav({ view, compareCount, onNavigate }) {
             </span>
           )}
           {tab.label}
-          {tab.id === 'compare' && compareCount > 0 && (
+          {counts[tab.id] > 0 && (
             <span
-              key={compareCount}
+              key={counts[tab.id]}
               className="ml-1.5 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white"
             >
-              {compareCount}
+              {counts[tab.id]}
             </span>
           )}
         </button>

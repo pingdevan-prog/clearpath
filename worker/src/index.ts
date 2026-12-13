@@ -1,7 +1,10 @@
 // ---------------------------------------------------------------------------
-// Clearpath advisor worker.
+// Clearpath's worker: the advisor, and the gate every review goes through.
 //
-// The only reason this exists: an API key cannot ship in a static site. The
+// Reviews are in reviews.ts (/review, /report, /moderate). The rest of this
+// file is the advisor, at /.
+//
+// The only reason the advisor part exists: an API key cannot ship in a static site. The
 // browser sends a conversation and the tool results it computed locally; this
 // worker adds the key and the model settings and streams Claude's reply back.
 //
@@ -11,7 +14,12 @@
 // ---------------------------------------------------------------------------
 
 import Anthropic from '@anthropic-ai/sdk'
+import { verifyIdToken } from './auth.ts'
+import { askGemini } from './check.ts'
+import { Firestore, accessToken } from './firestore.ts'
+import type { ServiceAccount } from './firestore.ts'
 import { streamGemini } from './gemini'
+import { handleReviews, recheck } from './reviews.ts'
 
 export interface Env {
   // Whichever of these is set decides who answers. Gemini wins if both are,
@@ -20,6 +28,9 @@ export interface Env {
   ANTHROPIC_API_KEY?: string
   GEMINI_MODEL?: string
   ALLOWED_ORIGINS: string
+  // The key file of a service account that can read and write Firestore, as
+  // JSON. Without it nothing can be posted; the advisor still works.
+  FIREBASE_SERVICE_ACCOUNT?: string
 }
 
 // One request may run a few tool rounds; this caps what any single turn costs.
@@ -48,9 +59,24 @@ function corsHeaders(origin: string | null, env: Env): Record<string, string> {
   return {
     'Access-Control-Allow-Origin': ok ? origin : allowed[0] || '',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
+  }
+}
+
+/** What reviews.ts needs, or null until the service account is set. */
+function reviewDeps(env: Env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) return null
+  const sa: ServiceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)
+  return {
+    db: new Firestore({ project: sa.project_id, token: () => accessToken(sa) }),
+    verify: (token: string) => verifyIdToken(token, sa.project_id),
+    ask: env.GEMINI_API_KEY
+      ? askGemini(env.GEMINI_API_KEY, env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL)
+      : async () => {
+          throw new Error('no GEMINI_API_KEY, so nothing can read reviews')
+        },
   }
 }
 
@@ -70,6 +96,15 @@ export default {
     if (origin && allowed.length && !allowed.includes(origin)) {
       return json({ error: 'Origin not allowed' }, 403, cors)
     }
+
+    const path = new URL(request.url).pathname
+    if (path !== '/') {
+      const deps = reviewDeps(env)
+      if (!deps) return json({ code: 'not_set_up', error: 'Posting is not switched on yet.' }, 503, cors)
+      const { status, body } = await handleReviews(path, request, deps)
+      return json(body, status, cors)
+    }
+
     const useGemini = !!env.GEMINI_API_KEY
     if (!useGemini && !env.ANTHROPIC_API_KEY) {
       return json(
@@ -150,6 +185,12 @@ export default {
         Connection: 'keep-alive',
       },
     })
+  },
+
+  // Once an hour (wrangler.toml), retry reviews the AI could not read.
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    const deps = reviewDeps(env)
+    if (deps) await recheck(deps)
   },
 }
 

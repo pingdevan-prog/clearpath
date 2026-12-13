@@ -14,7 +14,7 @@ import { COURSES, COURSE_MAP } from '../data/courses'
 import { SCHOOLS, SCHOOL_MAP } from '../data/schools'
 import { buildSampleReviews } from '../data/sampleReviews'
 import { summarize } from './stats'
-import { profileClassYear } from './metrics'
+import { missingAnswers, profileClassYear } from './metrics'
 import { HAS_FIREBASE, onAuth, signInWithGoogle, signOutOfGoogle } from './firebase'
 import * as cloud from './cloud'
 
@@ -27,6 +27,7 @@ const KEY = {
   samples: 'clearpath.samples.v1',
   plan: 'clearpath.plan.v1',
   migrated: 'clearpath.migrated.v1',
+  reported: 'clearpath.reported.v1',
 }
 
 const listeners = new Set()
@@ -59,6 +60,7 @@ let compare = read(KEY.compare, [])
 let samplesOn = read(KEY.samples, false)
 let plans = read(KEY.plan, {})
 let migrationDone = read(KEY.migrated, false)
+let reported = read(KEY.reported, []) // ids of reviews reported from this browser
 
 // ------------------------------- cloud state -------------------------------
 
@@ -73,6 +75,11 @@ let cloudMine = null
 // What the listeners last said, to fall back to if a write is refused.
 let seenReviews = []
 let seenMine = null
+let seenHeld = null
+// Your reviews that are waiting for a check, or were not posted. null until loaded.
+let cloudHeld = null
+let moderator = false
+let queue = []
 let cloudPlan = null
 let userUnsubs = []
 let schoolUnsubs = []
@@ -130,6 +137,10 @@ function clearCloud() {
   cloudMine = null
   seenReviews = []
   seenMine = null
+  cloudHeld = null
+  seenHeld = null
+  moderator = false
+  queue = []
   cloudPlan = null
 }
 
@@ -138,6 +149,7 @@ function undoOptimistic(err) {
   console.warn('[clearpath] review did not save:', err?.message)
   cloudReviews = seenReviews
   cloudMine = seenMine
+  cloudHeld = seenHeld
   emit()
 }
 
@@ -204,11 +216,28 @@ async function attach(uid) {
       emit()
     })
   )
-  // Reviews written before reviews stopped carrying an account id move over
-  // the first time their author signs in on this version (cloud.js).
-  cloud.adoptLegacyReviews(uid).catch((err) => {
-    console.warn('[clearpath] could not check for old reviews:', err?.message)
-  })
+  keep(
+    cloud.watchMyHeld(uid, (held) => {
+      if (authUser?.uid !== uid) return
+      cloudHeld = seenHeld = held
+      emit()
+    })
+  )
+  cloud
+    .isModerator(uid)
+    .then((yes) => {
+      if (!yes || authUser?.uid !== uid) return
+      moderator = true
+      emit()
+      keep(
+        cloud.watchQueue((list) => {
+          if (authUser?.uid !== uid) return
+          queue = list
+          emit()
+        })
+      )
+    })
+    .catch(() => {})
   const profileWatch = cloud
     .watchProfile(uid, (data) => {
       cloudProfile = data
@@ -288,6 +317,7 @@ export function resetEverything() {
   samplesOn = false
   plans = {}
   migrationDone = false
+  reported = []
   for (const k of Object.values(KEY)) {
     try {
       localStorage.removeItem(k)
@@ -423,13 +453,14 @@ export function getMyReviews() {
 }
 
 /**
- * Reviews stay locked until you have written one. While yours are still loading
- * nothing is locked, because there is nothing loaded to hide, and a reviewer
- * should not see a lock flash past on every visit.
+ * Reviews stay locked until you have written one. One that is waiting for a
+ * check counts: being held is no reason to shut someone out. While yours are
+ * still loading nothing is locked, because there is nothing loaded to hide, and
+ * a reviewer should not see a lock flash past on every visit.
  */
 export function reviewsLocked() {
-  if (signedIn() && (!cloudReviewsReady || cloudMine === null)) return false
-  return getMyReviews().length === 0
+  if (signedIn() && (!cloudReviewsReady || cloudMine === null || cloudHeld === null)) return false
+  return getMyReviews().length === 0 && !getMyHeld().some((h) => h.status === 'waiting')
 }
 
 export function getStats(courseId, schoolId) {
@@ -455,11 +486,18 @@ export function myReviewFor(courseId) {
   return reviews.find((r) => r.courseId === courseId) || null
 }
 
-export function addReview(input) {
+/**
+ * Post a review, or replace yours for that class. In an account it goes through
+ * the worker, which may hold it for a person or send it back to be fixed.
+ * Comes back as { status: 'posted', count }, { status: 'held' } or
+ * { status: 'fix', reasons }, and throws if it could not be sent at all.
+ */
+export async function addReview(input, { sendAnyway = false } = {}) {
   const schoolId = input.schoolId || activeSchool
+  const { courseId } = input
   const base = {
     schoolId,
-    courseId: input.courseId,
+    courseId,
     scores: { ...input.scores },
     takeAgain: input.takeAgain,
     hours: input.hours ?? null,
@@ -468,48 +506,113 @@ export function addReview(input) {
     gradeTaken: input.gradeTaken ?? null,
     year: input.year ?? null,
     anon: input.anon !== false,
-    createdAt: Date.now(),
   }
-  const who = getProfile()
-  const author =
-    input.anon === false && who
-      ? { name: who.name, handle: who.handle, color: who.color, classYear: profileClassYear(who), role: who.role ?? null }
-      : null
 
   if (signedIn()) {
-    // What goes public is only what cloud.publicEntry lets through: a signed
-    // review keeps the name and colour, an anonymous one nothing.
-    const id = cloud.newReviewId()
-    const review = { ...cloud.publicEntry({ ...base, author }), id, schoolId }
-    const prev = cloudMine?.[input.courseId]
-    // Show it immediately; the listeners reconcile when the write lands.
-    cloudReviews = [...cloudReviews.filter((r) => r.id !== prev?.id), review]
-    cloudMine = { ...(cloudMine || {}), [input.courseId]: { id, page: prev?.page ?? null, createdAt: base.createdAt } }
-    cloud.saveReview(authUser.uid, { ...base, author }, { id }).catch(undoOptimistic)
+    const { uid } = authUser
+    const answer = await cloud.postReview(base, { sendAnyway })
+    // Signed out while it was being checked: it is saved, there is just nobody to show it to.
+    if (authUser?.uid !== uid || answer.status === 'fix') return answer
+    // Show it now; the listeners say the same thing a moment later.
+    if (answer.status === 'posted') {
+      const { id, page, createdAt, entry } = answer
+      const prev = cloudMine?.[courseId]
+      if (activeSchool === schoolId) {
+        cloudReviews = [...cloudReviews.filter((r) => r.id !== prev?.id && r.id !== id), { ...entry, id, page, schoolId }]
+      }
+      cloudMine = { ...(cloudMine || {}), [courseId]: { id, page, createdAt } }
+      cloudHeld = (cloudHeld || []).filter((h) => h.courseId !== courseId)
+    } else {
+      cloudHeld = [...(cloudHeld || []).filter((h) => h.id !== answer.id), { ...answer.held, id: answer.id }]
+    }
     emit()
-    return { review, count: getReviews(input.courseId, schoolId).length }
+    return { status: answer.status, count: getReviews(courseId, schoolId).length }
   }
 
-  const review = { ...base, id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, author }
-  reviews = [...reviews.filter((r) => r.courseId !== input.courseId), review]
+  const who = getProfile()
+  const review = {
+    ...base,
+    createdAt: Date.now(),
+    id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    author:
+      !base.anon && who
+        ? { name: who.name, handle: who.handle, color: who.color, classYear: profileClassYear(who), role: who.role ?? null }
+        : null,
+  }
+  reviews = [...reviews.filter((r) => r.courseId !== courseId), review]
   write(KEY.reviews, reviews)
   emit()
-  return { review, count: getReviews(input.courseId, schoolId).length }
+  return { status: 'posted', count: getReviews(courseId, schoolId).length }
 }
 
 export function deleteReview(id) {
   if (signedIn()) {
     const courseId = Object.keys(cloudMine || {}).find((c) => cloudMine[c].id === id)
     if (!courseId) return
+    // An edit of it that is still waiting goes too.
+    const heldIds = getMyHeld().filter((h) => h.courseId === courseId).map((h) => h.id)
     cloudReviews = cloudReviews.filter((r) => r.id !== id)
+    cloudHeld = getMyHeld().filter((h) => h.courseId !== courseId)
     const { [courseId]: _gone, ...rest } = cloudMine
     cloudMine = rest
-    cloud.deleteReview(authUser.uid, courseId).catch(undoOptimistic)
+    cloud.deleteReview(authUser.uid, courseId, heldIds).catch(undoOptimistic)
     emit()
     return
   }
   reviews = reviews.filter((r) => r.id !== id)
   write(KEY.reviews, reviews)
+  emit()
+}
+
+// --------------------------------- moderation ---------------------------------
+
+/** Your reviews that are waiting for a person to check them, or were not posted. */
+export function getMyHeld() {
+  return (signedIn() && cloudHeld) || []
+}
+
+/** Take back a review that is waiting, or clear away one that was turned down. */
+export function dropHeld(id) {
+  const held = getMyHeld().find((h) => h.id === id)
+  if (!held) return
+  // One that reports took off the page is still your review of that class.
+  if (cloudMine?.[held.courseId]?.id === id) {
+    deleteReview(id)
+    return
+  }
+  cloudHeld = cloudHeld.filter((h) => h.id !== id)
+  cloud.deleteHeld(id).catch(undoOptimistic)
+  emit()
+}
+
+/** Can this review be reported? Not your own, not an example, and not twice. */
+export function canReport(review) {
+  return signedIn() && !!review.page && !Object.values(cloudMine || {}).some((c) => c.id === review.id)
+}
+
+export function hasReported(id) {
+  return reported.includes(id)
+}
+
+export async function reportReview(review, reason) {
+  await cloud.reportReview(review, reason)
+  reported = [...reported, review.id]
+  write(KEY.reported, reported)
+  emit()
+}
+
+export function isModerator() {
+  return signedIn() && moderator
+}
+
+/** Everything waiting for a moderator, oldest first. */
+export function getQueue() {
+  return isModerator() ? [...queue].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)) : []
+}
+
+export async function moderate(id, action) {
+  await cloud.moderateReview(id, action)
+  queue = queue.filter((q) => q.id !== id)
   emit()
 }
 
@@ -633,7 +736,12 @@ export async function importLocalData() {
   // One at a time: each save reads your list to see whether it replaces one.
   let failed = 0
   for (const r of reviews) {
-    await cloud.saveReview(uid, r).catch((err) => {
+    // Written before every answer was required, so it cannot be posted as it is.
+    if (missingAnswers(r).length) {
+      console.warn('[clearpath] an unfinished review stayed in this browser:', r.courseId)
+      continue
+    }
+    await cloud.postReview(r, { sendAnyway: true }).catch((err) => {
       failed += 1
       console.warn('[clearpath] a review from this browser did not move:', err?.message)
     })

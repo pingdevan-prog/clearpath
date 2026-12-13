@@ -114,7 +114,7 @@ function reviewLine(stats) {
       ? `Only ${stats.count} of ${MIN_REVIEWS} reviews, so no scores yet.`
       : 'Nobody has reviewed it yet.'
   }
-  const a = stats.averages
+  const a = stats.typical
   return `${Math.round(stats.takeAgain * 100)}% would take it again. Difficulty ${a.difficulty.toFixed(
     1
   )}, homework ${a.workload.toFixed(1)}, fun ${a.fun.toFixed(1)}, worth it ${a.value.toFixed(

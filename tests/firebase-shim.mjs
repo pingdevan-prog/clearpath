@@ -28,7 +28,8 @@ export async function setUser(uid) {
     const app = initializeApp({ projectId: project, apiKey: 'emulator' }, `shim-${n++}`)
     const db = firestore.getFirestore(app)
     firestore.connectFirestoreEmulator(db, HOST, Number(PORT), { mockUserToken: { sub: uid, user_id: uid } })
-    current = { uid, app, fb: { app, firestore, db } }
+    const authInstance = { currentUser: { getIdToken: async () => `test:${uid}:${uid}` } }
+    current = { uid, app, fb: { app, firestore, db, authInstance } }
   }
   authCallback?.(uid ? { uid, email: `${uid}@example.com`, displayName: uid, photoURL: null } : null)
 }

@@ -1,21 +1,20 @@
 import { FACTORS, HOURS_BUCKETS, MIN_REVIEWS } from './metrics'
 
+export function median(values) {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
 /** Everything a screen needs to know about one course's reviews, in one pass. */
 export function summarize(reviews) {
   const count = reviews.length
-  const averages = {}
-
+  // The middle score, not the mean: one joke 10 among honest 2s and 3s moves a
+  // mean a long way and a median hardly at all.
+  const typical = {}
   for (const f of FACTORS) {
-    let sum = 0
-    let n = 0
-    for (const r of reviews) {
-      const v = r.scores?.[f.key]
-      if (typeof v === 'number') {
-        sum += v
-        n += 1
-      }
-    }
-    averages[f.key] = n ? sum / n : null
+    typical[f.key] = median(reviews.map((r) => r.scores?.[f.key]).filter((v) => typeof v === 'number'))
   }
 
   let againYes = 0
@@ -60,7 +59,7 @@ export function summarize(reviews) {
   return {
     count,
     hasEnough: count >= MIN_REVIEWS,
-    averages,
+    typical,
     takeAgain: againTotal ? againYes / againTotal : null,
     takeAgainCount: againTotal,
     tags,

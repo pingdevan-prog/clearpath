@@ -131,17 +131,24 @@ rules are what protect the data.
 users/{uid}                  your profile and your schools        only you can read it
 reviewPages/{schoolId}__{n}  every review at a school, 500 a page  anyone can read
 myReviews/{uid}              which of those reviews are yours      only you can read it
+heldReviews/{id}             a review waiting for a check         its author and moderators
+reports/{id}                 what readers flagged, and why        moderators
 plans/{uid}__{schoolId}      your four year plan                  only you can read it
+admins/{uid}                 exists for each moderator            only that person
+pageFill, limits             bookkeeping for the worker           nobody
 ```
+
+Browsers cannot write a review. They send it to the worker, which checks it and saves
+it (see Moderation). All a browser can do in the database is delete your own.
 
 A public review has a random id and carries no account id, no timestamp and no
 profile. A signed one adds a name and an avatar colour, nothing else. Reviews share
 pages instead of having a document each, because Firestore shows anyone who can read
 a document when it was created and last changed. One document per review would let
 someone line up the reviews a student posted in one sitting and tie an anonymous one
-to a signed one. `myReviews/{uid}` is what lets you edit and delete your own reviews
-and nobody else's, and what limits everyone to one review per class.
-`firestore.rules` enforces all of it and explains how.
+to a signed one. `myReviews/{uid}` is what lets you delete your own reviews and nobody
+else's, and what limits everyone to one review per class. `firestore.rules` and
+`worker/src/reviews.ts` enforce all of it and explain how.
 
 What is left: someone watching the site at the moment you post sees a review appear,
 and Firestore lets anyone read a page as it was up to an hour earlier. So reviews
@@ -149,18 +156,54 @@ posted in one sitting can still be guessed at for about an hour, by someone look
 for it. After that, nothing ties them together. And the project owner can see every
 `myReviews` list in the Firebase console.
 
-Reviews used to be stored at `reviews/{uid}__{courseId}`, with the account id in
-public. Each one moves into a review page by itself the next time its author signs in,
-and until then only its author can read it.
-
 Signing in for the first time on a browser that already had reviews in it offers to move
 them into the account.
 
-### Testing the rules
+## Moderation
 
-`tests/` runs the security rules and the app's own `store.js` and `cloud.js` against
-the Firestore emulator, including the attempts the rules must refuse. It needs Java 21
-or newer. This starts the emulator, runs the tests and stops it again:
+Every review goes through `worker/src/reviews.ts` before anyone can read it.
+
+1. **Plain checks.** Every answer is there, and the answers do not contradict each
+   other (an easy homework score with 5+ hours a week, for example). A signed review's
+   name has to look like the Google account's.
+2. **An AI reads the note.** It looks for teachers' names, insults, jokes, spam, and a
+   note that says the opposite of the scores. It is sent the review and nothing about
+   who wrote it. Harsh but honest opinions are meant to pass.
+3. **What happens next.** Fine: it posts. Something the author can fix (a teacher's
+   name, a slip in the scores): they are told, and can fix it or send it to a person.
+   Anything else: it waits for a moderator, and the author sees it as waiting.
+4. **Reports.** Any signed-in reader can report a review once. Three reports hide it
+   until a moderator decides. A review a moderator kept cannot be hidden by reports again.
+
+If the AI does not answer, the review waits and the worker tries again every hour.
+
+Class scores are **medians**, so one 1 or one 10 cannot drag a score around. Nothing is
+ever removed for being far from the others: an honest unusual opinion looks the same.
+
+Moderators get **Reviews to check** on the You tab, with a count.
+
+### Turning it on
+
+Until this is done, nobody can post. Do it in this order.
+
+1. **A key for the worker.** Google Cloud → IAM & Admin → Service accounts → Create.
+   Give it one role, **Cloud Datastore User**. Open it → Keys → Add key → JSON.
+2. **Give it to the worker**, then delete the file. It can read and change the whole
+   database, so it never goes in this repo.
+   ```bash
+   cd worker && npx wrangler secret put FIREBASE_SERVICE_ACCOUNT < path/to/key.json
+   ```
+3. **Make yourself a moderator.** Firebase → Authentication → copy your User UID. Then
+   Firestore → collection `admins` → a document whose id is that UID. Any field will do.
+4. `npx wrangler deploy` in `worker/`, then publish the app.
+5. Publish `firestore.rules` **last**. They stop browsers writing reviews directly, so
+   publishing them before the new app is live would break posting on the old one.
+
+### Testing
+
+`tests/` runs the security rules, the worker's review code and the app's own `store.js`
+and `cloud.js` against the Firestore emulator, including the attempts that must be
+refused. Nothing in it calls the real AI. It needs Java 21 or newer. This starts the emulator, runs the tests and stops it again:
 
 ```bash
 npx firebase-tools emulators:exec --only firestore --project demo-clearpath "npm test"
@@ -235,7 +278,7 @@ These are deliberate, not oversights:
   review form says so out loud.
 - **Anonymous by default.** A review posts as Anonymous unless the student turns on
   "post with my name" for that review.
-- **No thin averages.** `MIN_REVIEWS` in `src/lib/metrics.js` is 3. Under that, a class
+- **No thin scores.** `MIN_REVIEWS` in `src/lib/metrics.js` is 3. Under that, a class
   shows its catalog description and review text instead of numbers — in the grid, on the
   class page and in Compare. Two opinions is not a pattern.
 - **One color language.** Cool means light or good, warm means heavy or watch out.
@@ -252,7 +295,8 @@ src/
   data/schools.js        <- schools you can add
   data/sampleReviews.js  <- the labelled example reviews behind the demo switch
   lib/metrics.js         <- the four scores, their bands, the color ramp, the tags
-  lib/stats.js           <- averages, take-again share, tag counts, how split a class is
+  lib/stats.js           <- medians, take-again share, tag counts, how split a class is
+  lib/moderation.js      <- why a review can be stopped, shared with the worker
   lib/store.js           <- every read and write goes through here
   components/            <- one file per screen, shared pieces in Bits.jsx
 scripts/catalog/         <- how src/data/courses.js gets rebuilt from the school's site

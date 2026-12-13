@@ -1,9 +1,14 @@
-# Clearpath advisor worker
+# Clearpath worker
 
-A small Cloudflare Worker whose only job is to hold the API key, because a key
-shipped in a static site is a key anyone can spend.
+A small Cloudflare Worker that does the two things a static site cannot:
 
-It speaks two providers. **Whichever secret you set decides who answers** — no
+- **The advisor** (`src/index.ts`, at `/`). It holds the API key, because a key
+  shipped in a static site is a key anyone can spend.
+- **Reviews** (`src/reviews.ts`, at `/review`, `/report` and `/moderate`). It checks
+  every review and is the only thing that can save one. Setting that up is under
+  Moderation in the main README. The check always uses Gemini.
+
+The advisor speaks two providers. **Whichever secret you set decides who answers** — no
 code change, no app rebuild. Gemini wins if both are set, since that is the
 free one.
 
@@ -37,7 +42,7 @@ npx wrangler deploy
 
 ### If Gemini rejects the model
 
-The default is `gemini-2.5-flash`. Model names change, and which ones a key can
+The default is `gemini-3.5-flash-lite`. Model names change, and which ones a key can
 use varies. If it is wrong the worker does not just fail — it asks Google which
 models your key *can* use and puts them in the error message. Then:
 
@@ -51,7 +56,9 @@ npx wrangler secret put GEMINI_MODEL   # or set it under Variables in the dashbo
 they are not guaranteed; the real ones for your project are shown in Google AI
 Studio. Flash-class models are commonly reported at around 1,500 requests a day
 and 10-15 a minute. One student question costs 2-3 requests here, because the
-model calls tools and each round is a request.
+model calls tools and each round is a request. Posting a review with a note costs
+one, from the same allowance; when it runs out, reviews wait and the hourly run
+picks them up.
 
 **Claude.** Opus 5.5 is $4 per million input tokens and $20 per million output.
 A question is roughly 4,900 in and 330 out, so about 2-5 cents; prompt caching
@@ -66,6 +73,6 @@ It pins the model, the token ceiling and the allowed origins itself, and takes
 none of them from the caller. Finding the URL does not get anyone a free LLM
 proxy pointed at someone else's site.
 
-Only a student's **first name** is ever sent, never a surname, an email or an
-account id — on a free tier the provider may use requests to improve their
-models, and this is a school app.
+The advisor only ever sends a student's **first name**, never a surname, an email or
+an account id, and the review check sends no name at all. On a free tier the provider
+may use requests to improve their models, and this is a school app.

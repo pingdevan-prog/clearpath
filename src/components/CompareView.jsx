@@ -278,8 +278,8 @@ function Comparison({ a, b, sa, sb, onOpenCourse, onWrite }) {
         {FACTORS.map((f) => (
           <Row key={f.key} label={f.label}>
             {[sa, sb].map((s, i) => {
-              const v = s.hasEnough ? s.averages[f.key] : null
-              const other = (i === 0 ? sb : sa).hasEnough ? (i === 0 ? sb : sa).averages[f.key] : null
+              const v = s.hasEnough ? s.typical[f.key] : null
+              const other = (i === 0 ? sb : sa).hasEnough ? (i === 0 ? sb : sa).typical[f.key] : null
               const better =
                 v != null && other != null && v !== other
                   ? f.polarity === 'benefit'
@@ -402,7 +402,7 @@ function Row({ label, children, first = false, align = 'center' }) {
 
 /** One honest sentence about the trade between two classes. */
 function takeaway(a, b, sa, sb) {
-  const d = (key) => sa.averages[key] - sb.averages[key]
+  const d = (key) => sa.typical[key] - sb.typical[key]
   const parts = []
   const harder = d('difficulty') > 0 ? a : b
   const hardGap = Math.abs(d('difficulty'))

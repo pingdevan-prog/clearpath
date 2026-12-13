@@ -177,7 +177,7 @@ function reviewSummary(stats) {
   if (!stats.hasEnough) {
     return { reviews: stats.count, note: `Only ${stats.count} of ${MIN_REVIEWS} reviews, scores hidden` }
   }
-  const a = stats.averages
+  const a = stats.typical
   return {
     // Put provenance FIRST and in words. A flag a model can skim past is a
     // flag lighter models do skim past; a sentence at the top of the data
@@ -232,10 +232,10 @@ export function runTool(name, input, ctx) {
         if (input.grade && c.grades.length && !c.grades.includes(input.grade)) return false
         const s = statsByCourse[c.id]
         if (input.max_difficulty != null) {
-          if (!s?.hasEnough || s.averages.difficulty > input.max_difficulty) return false
+          if (!s?.hasEnough || s.typical.difficulty > input.max_difficulty) return false
         }
         if (input.max_workload != null) {
-          if (!s?.hasEnough || s.averages.workload > input.max_workload) return false
+          if (!s?.hasEnough || s.typical.workload > input.max_workload) return false
         }
         if (!q) return true
         return (

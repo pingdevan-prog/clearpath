@@ -3,10 +3,11 @@
 // Run with the emulator up:  FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm test
 //
 // What the rules have to guarantee, and what these tests try to break:
+//   - Nobody can put a review up from a browser, or change one. The worker does
+//     that, after checking it (worker.test.mjs).
+//   - An author can take their own review down, and nobody else's.
 //   - Nothing anyone can read says which account wrote a review.
-//   - One review per class per person, and only that person can change it.
-//   - The old uid-keyed `reviews` collection is readable only by each author,
-//     who can move their own review out of it without losing it.
+//   - Held reviews and reports are for their author and moderators only.
 
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,19 +21,22 @@ import {
   getDocs,
   query,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore'
 import { denied, emulator, newId } from './emulator.mjs'
 
-const FINAL = process.env.RULES_FINAL || new URL('../firestore.rules', import.meta.url).pathname
-
+const RULES = new URL('../firestore.rules', import.meta.url).pathname
 const PAGE = 'westlake__0'
+
+const emu = emulator('demo-rules')
+let alice, bob, anon, owner
 
 function review(over = {}) {
   return {
     courseId: 'ap-biology',
-    scores: { difficulty: 7, fun: 8 },
+    scores: { difficulty: 7, workload: 6, fun: 8, value: 9 },
     takeAgain: true,
     hours: '3–5',
     tags: ['Fast pace', 'Hands-on labs'],
@@ -45,491 +49,224 @@ function review(over = {}) {
   }
 }
 
-/**
- * Post (or replace) a review the way the app does: the public entry and the
- * private claim in one batch. `old` is the id being replaced, if any.
- */
-function post(db, uid, { id = newId(), courseId = 'ap-biology', page = PAGE, old, oldPage, entry = {}, claim = {}, extra } = {}) {
-  const b = writeBatch(db)
-  const reviews = { [id]: review({ courseId, ...entry }) }
-  if (old && (oldPage || page) === page) reviews[old] = deleteField()
-  b.set(doc(db, 'reviewPages', page), { schoolId: page.split('__')[0], reviews }, { merge: true })
-  if (old && oldPage && oldPage !== page) {
-    b.set(doc(db, 'reviewPages', oldPage), { reviews: { [old]: deleteField() } }, { merge: true })
-  }
-  b.set(
-    doc(db, 'myReviews', uid),
-    { last: courseId, reviews: { [courseId]: { id, page, createdAt: 1795201194821, ...claim } } },
+/** A review already up, the way the worker leaves it. */
+async function posted(uid, { id = newId(), courseId = 'ap-biology', page = PAGE } = {}) {
+  await setDoc(doc(owner, 'reviewPages', page), { schoolId: 'westlake', reviews: { [id]: review({ courseId }) } }, { merge: true })
+  await setDoc(
+    doc(owner, 'myReviews', uid),
+    { last: courseId, reviews: { [courseId]: { id, page, createdAt: 1795201194821 } } },
     { merge: true }
   )
-  if (extra) extra(b)
-  return { id, done: b.commit() }
+  return id
 }
 
-/** Take a review down: the public entry and the private claim, together. */
-function drop(db, uid, { id, courseId = 'ap-biology', page = PAGE }) {
+/** Take a review down the way the app does: the page and the private list, together. */
+function drop(db, uid, { id, courseId = 'ap-biology', page = PAGE, extra }) {
   const b = writeBatch(db)
-  b.set(doc(db, 'reviewPages', page), { reviews: { [id]: deleteField() } }, { merge: true })
+  b.set(doc(db, 'reviewPages', page), { schoolId: 'westlake', reviews: { [id]: deleteField() } }, { merge: true })
   b.set(doc(db, 'myReviews', uid), { last: courseId, reviews: { [courseId]: deleteField() } }, { merge: true })
+  if (extra) extra(b)
   return b.commit()
 }
 
-async function entries(db, page = PAGE) {
+async function entries(db = anon, page = PAGE) {
   const snap = await getDoc(doc(db, 'reviewPages', page))
   return snap.exists() ? snap.data().reviews : {}
 }
 
-function suite(name, rulesPath, project) {
-  describe(name, () => {
-    const emu = emulator(project)
-    let alice, bob, eve, anon, owner
+before(async () => {
+  await emu.loadRules(RULES)
+  alice = emu.dbAs('alice')
+  bob = emu.dbAs('bob')
+  anon = emu.dbAs(null)
+  owner = emu.admin()
+})
+beforeEach(() => emu.clear())
+after(() => emu.close())
 
-    before(async () => {
-      await emu.loadRules(rulesPath)
-      alice = emu.dbAs('alice')
-      bob = emu.dbAs('bob')
-      eve = emu.dbAs('eve')
-      anon = emu.dbAs(null)
-      owner = emu.admin()
-    })
-    beforeEach(() => emu.clear())
-    after(() => emu.close())
-
-    // ------------------------------------------------------------ reading
-
-    test('anyone can read the review pages, signed in or not', async () => {
-      await post(alice, 'alice', {}).done
-      const snap = await getDocs(query(collection(anon, 'reviewPages'), where('schoolId', '==', 'westlake')))
-      assert.equal(snap.size, 1)
-      assert.equal(Object.keys(snap.docs[0].data().reviews).length, 1)
-    })
-
-    test('a public review carries no account id, timestamp or profile', async () => {
-      const { id, done } = post(alice, 'alice', {})
-      await done
-      const page = (await getDoc(doc(anon, 'reviewPages', PAGE))).data()
-      assert.deepEqual(Object.keys(page).sort(), ['reviews', 'schoolId'])
-      assert.deepEqual(Object.keys(page.reviews[id]).sort(), [
-        'anon', 'author', 'courseId', 'gradeTaken', 'hours', 'note', 'scores', 'tags', 'takeAgain', 'year',
-      ])
-      assert.ok(!JSON.stringify(page).includes('alice'))
-    })
-
-    test('only the owner can read their list of reviews', async () => {
-      await post(alice, 'alice', {}).done
-      assert.ok((await getDoc(doc(alice, 'myReviews', 'alice'))).exists())
-      await denied(getDoc(doc(bob, 'myReviews', 'alice')))
-      await denied(getDoc(doc(anon, 'myReviews', 'alice')))
-      await denied(getDocs(collection(bob, 'myReviews')))
-    })
-
-    test('the owner can read their own list before it exists', async () => {
-      const snap = await getDoc(doc(alice, 'myReviews', 'alice'))
-      assert.equal(snap.exists(), false)
-    })
-
-    test('profiles and plans stay private', async () => {
-      await setDoc(doc(alice, 'users', 'alice'), { uid: 'alice', name: 'Alice' })
-      await setDoc(doc(alice, 'plans', 'alice__westlake'), { uid: 'alice', schoolId: 'westlake', grades: {} })
-      await denied(getDoc(doc(bob, 'users', 'alice')))
-      await denied(getDoc(doc(anon, 'plans', 'alice__westlake')))
-    })
-
-    // ------------------------------------------------------------ posting
-
-    test('posting needs a sign in', async () => {
-      await denied(post(anon, 'alice', {}).done)
-    })
-
-    test('a signed in student can post an anonymous review', async () => {
-      const { id, done } = post(alice, 'alice', {})
-      await done
-      const mine = (await getDoc(doc(alice, 'myReviews', 'alice'))).data()
-      assert.equal(mine.reviews['ap-biology'].id, id)
-      assert.equal((await entries(anon))[id].anon, true)
-    })
-
-    test('a signed review carries a name and colour, nothing else', async () => {
-      await post(alice, 'alice', { entry: { anon: false, author: { name: 'Alice Ng', color: '#2F7BEA' } } }).done
-      await denied(
-        post(alice, 'alice', {
-          courseId: 'ap-chemistry',
-          entry: { anon: false, author: { name: 'Alice Ng', color: '#2F7BEA', uid: 'alice' } },
-        }).done
-      )
-      await denied(
-        post(alice, 'alice', {
-          courseId: 'ap-chemistry',
-          entry: { anon: false, author: { name: 'Alice Ng', color: '#2F7BEA', handle: 'alice' } },
-        }).done
-      )
-    })
-
-    test('an anonymous review cannot carry an author', async () => {
-      await denied(post(alice, 'alice', { entry: { anon: true, author: { name: 'Alice Ng', color: '#2F7BEA' } } }).done)
-      await denied(post(alice, 'alice', { entry: { anon: false, author: null } }).done)
-    })
-
-    test('a review cannot smuggle in extra fields', async () => {
-      await denied(post(alice, 'alice', { entry: { uid: 'alice' } }).done)
-      await denied(post(alice, 'alice', { entry: { createdAt: Date.now() } }).done)
-      await denied(
-        post(alice, 'alice', {
-          extra: (b) => b.set(doc(alice, 'reviewPages', PAGE), { uid: 'alice' }, { merge: true }),
-        }).done
-      )
-    })
-
-    test('the private claim holds only an id, a page and a time', async () => {
-      await denied(post(alice, 'alice', { claim: { name: 'Alice Ng' } }).done)
-      await denied(
-        post(alice, 'alice', {
-          extra: (b) => b.set(doc(alice, 'myReviews', 'alice'), { email: 'a@example.com' }, { merge: true }),
-        }).done
-      )
-    })
-
-    test('scores, notes, tags and the rest are bounded', async () => {
-      await denied(post(alice, 'alice', { entry: { scores: { difficulty: 11 } } }).done)
-      await denied(post(alice, 'alice', { entry: { scores: { difficulty: 7.5 } } }).done)
-      await denied(post(alice, 'alice', { entry: { scores: { teacher: 3 } } }).done)
-      await denied(post(alice, 'alice', { entry: { note: 'x'.repeat(401) } }).done)
-      await denied(post(alice, 'alice', { entry: { tags: ['x'.repeat(500)] } }).done)
-      await denied(post(alice, 'alice', { entry: { tags: Array(13).fill('Fast pace') } }).done)
-      await denied(post(alice, 'alice', { entry: { hours: 'x'.repeat(300) } }).done)
-      await denied(post(alice, 'alice', { entry: { year: 'x'.repeat(300) } }).done)
-      await denied(post(alice, 'alice', { entry: { gradeTaken: 13 } }).done)
-      await denied(post(alice, 'alice', { entry: { takeAgain: 'yes' } }).done)
-      await denied(post(alice, 'alice', { entry: { anon: false, author: { name: 'x'.repeat(61), color: '#fff' } } }).done)
-      // Everything optional really is optional.
-      await post(alice, 'alice', { entry: { scores: {}, hours: null, tags: [], note: '', gradeTaken: null, year: null } }).done
-    })
-
-    test('the public entry has to be for the class it is claimed under', async () => {
-      await denied(post(alice, 'alice', { courseId: 'ap-biology', entry: { courseId: 'ap-chemistry' } }).done)
-    })
-
-    test('a page belongs to one school, and its name has a fixed shape', async () => {
-      const b = writeBatch(alice)
-      const id = newId()
-      b.set(doc(alice, 'reviewPages', PAGE), { schoolId: 'lake-travis', reviews: { [id]: review() } })
-      b.set(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': { id, page: PAGE, createdAt: 1 } } })
-      await denied(b.commit())
-      await denied(post(alice, 'alice', { page: 'westlake' }).done)
-      await denied(post(alice, 'alice', { page: 'westlake__0__x' }).done)
-    })
-
-    test('review ids have to look like generated ids', async () => {
-      await denied(post(alice, 'alice', { id: 'alice' }).done)
-      await denied(post(alice, 'alice', { id: 'alice__ap-biology' }).done)
-    })
-
-    test('the public entry cannot be written without the private claim', async () => {
-      await denied(
-        setDoc(doc(alice, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: { [newId()]: review() } }, { merge: true })
-      )
-    })
-
-    test('the private claim cannot be written without the public entry', async () => {
-      await denied(
-        setDoc(doc(alice, 'myReviews', 'alice'), {
-          last: 'ap-biology',
-          reviews: { 'ap-biology': { id: newId(), page: PAGE, createdAt: 1 } },
-        })
-      )
-    })
-
-    // ---------------------------------------------- one review per class
-
-    test('a second review of the same class is refused', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      // Keeps the old entry and adds another one.
-      await denied(post(alice, 'alice', {}).done)
-      assert.equal(Object.keys(await entries(anon)).length, 1)
-    })
-
-    test('editing replaces the old entry with one under a fresh id', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      const second = post(alice, 'alice', { old: first.id, entry: { anon: false, author: { name: 'Alice Ng', color: '#2F7BEA' } } })
-      await second.done
-      const list = await entries(anon)
-      assert.deepEqual(Object.keys(list), [second.id])
-      assert.notEqual(second.id, first.id)
-    })
-
-    test('an edit cannot keep the same id', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await denied(post(alice, 'alice', { id: first.id, entry: { note: 'changed' } }).done)
-    })
-
-    test('an edit stays on the page the review is on', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await denied(post(alice, 'alice', { page: 'westlake__1', old: first.id, oldPage: PAGE }).done)
-    })
-
-    test('one person can review many classes', async () => {
-      await post(alice, 'alice', { courseId: 'ap-biology' }).done
-      await post(alice, 'alice', { courseId: 'ap-chemistry' }).done
-      await post(bob, 'bob', { courseId: 'ap-biology' }).done
-      assert.equal(Object.keys(await entries(anon)).length, 3)
-    })
-
-    test('the same class twice in one batch is refused', async () => {
-      const a = newId()
-      const b = writeBatch(alice)
-      b.set(doc(alice, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: { [a]: review(), [newId()]: review() } }, { merge: true })
-      b.set(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': { id: a, page: PAGE, createdAt: 1 } } })
-      await denied(b.commit())
-    })
-
-    // ------------------------------------------- nobody touches yours
-
-    test("claiming someone else's review id is refused", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      // Bob points his own claim at Alice's entry and rewrites it.
-      const b = writeBatch(bob)
-      b.set(doc(bob, 'reviewPages', PAGE), { reviews: { [hers.id]: review({ note: 'hijacked' }) } }, { merge: true })
-      b.set(doc(bob, 'myReviews', 'bob'), { last: 'ap-biology', reviews: { 'ap-biology': { id: hers.id, page: PAGE, createdAt: 1 } } })
-      await denied(b.commit())
-      // Or claims it while posting his own.
-      await denied(post(bob, 'bob', { old: hers.id }).done)
-      assert.equal((await entries(anon))[hers.id].note, review().note)
-    })
-
-    test("pointing your list at someone else's review is refused, even without touching the page", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      await denied(
-        setDoc(doc(bob, 'myReviews', 'bob'), {
-          last: 'ap-biology',
-          reviews: { 'ap-biology': { id: hers.id, page: PAGE, createdAt: 1 } },
-        })
-      )
-      // Had that worked, this would take her review down.
-      await denied(drop(bob, 'bob', { id: hers.id }))
-      assert.ok((await entries(anon))[hers.id])
-    })
-
-    test("deleting someone else's review is refused", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      await post(bob, 'bob', { courseId: 'ap-chemistry' }).done
-      await denied(drop(bob, 'bob', { id: hers.id, courseId: 'ap-chemistry' }))
-      await denied(setDoc(doc(bob, 'reviewPages', PAGE), { reviews: { [hers.id]: deleteField() } }, { merge: true }))
-      assert.ok((await entries(anon))[hers.id])
-    })
-
-    test("deleting your own review cannot take someone else's with it", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      const his = post(bob, 'bob', { courseId: 'ap-chemistry' })
-      await his.done
-      const b = writeBatch(bob)
-      b.set(doc(bob, 'reviewPages', PAGE), { reviews: { [his.id]: deleteField(), [hers.id]: deleteField() } }, { merge: true })
-      b.set(doc(bob, 'myReviews', 'bob'), { last: 'ap-chemistry', reviews: { 'ap-chemistry': deleteField() } }, { merge: true })
-      await denied(b.commit())
-      assert.ok((await entries(anon))[hers.id])
-    })
-
-    test("editing your own review cannot change or remove someone else's", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      const his = post(bob, 'bob', { courseId: 'ap-chemistry' })
-      await his.done
-      await denied(
-        post(bob, 'bob', {
-          courseId: 'ap-chemistry',
-          old: his.id,
-          extra: (b) => b.set(doc(bob, 'reviewPages', PAGE), { reviews: { [hers.id]: deleteField() } }, { merge: true }),
-        }).done
-      )
-      const id = newId()
-      const b = writeBatch(bob)
-      b.set(
-        doc(bob, 'reviewPages', PAGE),
-        { reviews: { [id]: review({ courseId: 'ap-chemistry' }), [his.id]: deleteField(), [hers.id]: review({ note: 'hijacked' }) } },
-        { merge: true }
-      )
-      b.set(doc(bob, 'myReviews', 'bob'), { last: 'ap-chemistry', reviews: { 'ap-chemistry': { id, page: PAGE, createdAt: 1 } } }, { merge: true })
-      await denied(b.commit())
-      assert.equal((await entries(anon))[hers.id].note, review().note)
-    })
-
-    test('a write about one class cannot quietly drop the claim on another', async () => {
-      const bio = post(alice, 'alice', { courseId: 'ap-biology' })
-      await bio.done
-      // Posting chemistry while forgetting biology would leave biology unowned,
-      // and free to be reviewed a second time.
-      await denied(
-        post(alice, 'alice', {
-          courseId: 'ap-chemistry',
-          extra: (b) =>
-            b.set(doc(alice, 'myReviews', 'alice'), { reviews: { 'ap-biology': deleteField() } }, { merge: true }),
-        }).done
-      )
-    })
-
-    test("writing to someone else's private list is refused", async () => {
-      const hers = post(alice, 'alice', {})
-      await hers.done
-      await denied(
-        setDoc(doc(bob, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': deleteField() } }, { merge: true })
-      )
-      await denied(post(bob, 'alice', { courseId: 'ap-chemistry' }).done)
-      // Even alongside a valid post of his own, he cannot plant it in a list,
-      // whether that list exists already (Alice) or not yet (Carol).
-      for (const victim of ['alice', 'carol']) {
-        await denied(
-          post(bob, 'bob', {
-            courseId: 'ap-chemistry',
-            id: 'bbbbbbbbbbbbbbbbbbbb',
-            extra: (b) =>
-              b.set(
-                doc(bob, 'myReviews', victim),
-                { last: 'ap-chemistry', reviews: { 'ap-chemistry': { id: 'bbbbbbbbbbbbbbbbbbbb', page: PAGE, createdAt: 1 } } },
-                { merge: true }
-              ),
-          }).done
-        )
-      }
-    })
-
-    test('a review page can never be deleted by a client', async () => {
-      await post(alice, 'alice', {}).done
-      await denied(deleteDoc(doc(alice, 'reviewPages', PAGE)))
-    })
-
-    test('a page cannot be overwritten wholesale', async () => {
-      await post(alice, 'alice', {}).done
-      const id = newId()
-      const b = writeBatch(bob)
-      b.set(doc(bob, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: { [id]: review() } })
-      b.set(doc(bob, 'myReviews', 'bob'), { last: 'ap-biology', reviews: { 'ap-biology': { id, page: PAGE, createdAt: 1 } } })
-      await denied(b.commit())
-    })
-
-    // ----------------------------------------------------- deleting
-
-    test('the author can delete their review and then post again', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await drop(alice, 'alice', { id: first.id })
-      assert.deepEqual(await entries(anon), {})
-      const mine = (await getDoc(doc(alice, 'myReviews', 'alice'))).data()
-      assert.deepEqual(mine.reviews, {})
-      await post(alice, 'alice', {}).done
-    })
-
-    test('dropping the claim but leaving the review up is refused', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await denied(
-        setDoc(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': deleteField() } }, { merge: true })
-      )
-    })
-
-    test('taking the review down but keeping the claim is refused', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await denied(setDoc(doc(alice, 'reviewPages', PAGE), { reviews: { [first.id]: deleteField() } }, { merge: true }))
-    })
-
-    test('the private list itself cannot be deleted', async () => {
-      await post(alice, 'alice', {}).done
-      await denied(deleteDoc(doc(alice, 'myReviews', 'alice')))
-    })
-
-    test('a claim to a review the site owner already removed can still be dropped', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await setDoc(doc(owner, 'reviewPages', PAGE), { reviews: { [first.id]: deleteField() } }, { merge: true })
-      await setDoc(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': deleteField() } }, { merge: true })
-    })
-
-    test('a review the site owner removed can be written again', async () => {
-      const first = post(alice, 'alice', {})
-      await first.done
-      await setDoc(doc(owner, 'reviewPages', PAGE), { reviews: { [first.id]: deleteField() } }, { merge: true })
-      await post(alice, 'alice', { old: first.id }).done
-    })
-
-    // ------------------------------------------------------- limits
-
-    test('a full page refuses new reviews, and the next page takes them', async () => {
-      const full = {}
-      for (let i = 0; i < 500; i++) full[newId()] = review({ courseId: `c${i}` })
-      await setDoc(doc(owner, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: full })
-      await denied(post(alice, 'alice', {}).done)
-      await post(alice, 'alice', { page: 'westlake__1' }).done
-    })
-
-    test('one account is capped at 100 reviews', async () => {
-      const claims = {}
-      for (let i = 0; i < 100; i++) claims[`c${i}`] = { id: newId(), page: 'westlake__5', createdAt: 1 }
-      await setDoc(doc(owner, 'myReviews', 'alice'), { last: 'c0', reviews: claims })
-      await denied(post(alice, 'alice', { courseId: 'ap-biology' }).done)
-    })
-
-    // ------------------------------------------- the old uid-keyed reviews
-
-    test('old reviews cannot be listed or read by anyone but their author', async () => {
-      await setDoc(doc(owner, 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake', createdAt: 1 })
-      const mine = await getDocs(query(collection(alice, 'reviews'), where('uid', '==', 'alice')))
-      assert.equal(mine.size, 1)
-      await denied(getDocs(query(collection(bob, 'reviews'), where('uid', '==', 'alice'))))
-      await denied(getDoc(doc(bob, 'reviews', 'alice__ap-biology')))
-      await denied(getDocs(query(collection(anon, 'reviews'), where('schoolId', '==', 'westlake'))))
-      await denied(getDocs(query(collection(bob, 'reviews'), where('schoolId', '==', 'westlake'))))
-      await denied(getDoc(doc(anon, 'reviews', 'alice__ap-biology')))
-    })
-
-    test("nobody can delete someone else's old review", async () => {
-      await setDoc(doc(owner, 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake', createdAt: 1 })
-      await denied(deleteDoc(doc(bob, 'reviews', 'alice__ap-biology')))
-      await denied(deleteDoc(doc(anon, 'reviews', 'alice__ap-biology')))
-      assert.ok((await getDoc(doc(owner, 'reviews', 'alice__ap-biology'))).exists())
-    })
-
-    test('an author can move an old review over in one batch, and only their own', async () => {
-      await setDoc(doc(owner, 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake', createdAt: 1 })
-      await denied(post(bob, 'bob', { extra: (b) => b.delete(doc(bob, 'reviews', 'alice__ap-biology')) }).done)
-      await post(alice, 'alice', { extra: (b) => b.delete(doc(alice, 'reviews', 'alice__ap-biology')) }).done
-      assert.equal((await getDocs(query(collection(alice, 'reviews'), where('uid', '==', 'alice')))).size, 0)
-      assert.equal(Object.keys(await entries(anon)).length, 1)
-    })
+describe('reading', () => {
+  test('anyone can read the review pages, signed in or not', async () => {
+    await posted('alice')
+    const snap = await getDocs(query(collection(anon, 'reviewPages'), where('schoolId', '==', 'westlake')))
+    assert.equal(snap.size, 1)
+    assert.equal(Object.keys(snap.docs[0].data().reviews).length, 1)
   })
-}
 
-suite('final rules', FINAL, 'demo-rules-final')
+  test('only the owner can read their list of reviews', async () => {
+    await posted('alice')
+    assert.ok((await getDoc(doc(alice, 'myReviews', 'alice'))).exists())
+    assert.equal((await getDoc(doc(bob, 'myReviews', 'bob'))).exists(), false)
+    await denied(getDoc(doc(bob, 'myReviews', 'alice')))
+    await denied(getDoc(doc(anon, 'myReviews', 'alice')))
+    await denied(getDocs(collection(bob, 'myReviews')))
+  })
 
-describe('the old collection', () => {
-  const emu = emulator('demo-rules-legacy')
-  before(() => emu.loadRules(FINAL))
-  beforeEach(() => emu.clear())
-  after(() => emu.close())
+  test('profiles and plans stay private', async () => {
+    await setDoc(doc(alice, 'users', 'alice'), { uid: 'alice', name: 'Alice' })
+    await setDoc(doc(alice, 'plans', 'alice__westlake'), { uid: 'alice', schoolId: 'westlake', grades: {} })
+    await denied(getDoc(doc(bob, 'users', 'alice')))
+    await denied(getDoc(doc(anon, 'plans', 'alice__westlake')))
+  })
 
-  test('the site from before the move can no longer read or post there', async () => {
-    const write = setDoc(doc(emu.dbAs('alice'), 'reviews', 'alice__ap-biology'), {
-      ...review(),
-      uid: 'alice',
-      schoolId: 'westlake',
-      author: null,
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    await denied(write)
-    await setDoc(doc(emu.admin(), 'reviews', 'alice__ap-biology'), { ...review(), uid: 'alice', schoolId: 'westlake' })
-    await denied(getDocs(query(collection(emu.dbAs(null), 'reviews'), where('schoolId', '==', 'westlake'))))
+  test('daily limits are nobody\'s to read or reset', async () => {
+    await setDoc(doc(owner, 'limits', 'alice'), { day: '2026-12-13', n: 40 })
+    await denied(getDoc(doc(alice, 'limits', 'alice')))
+    await denied(setDoc(doc(alice, 'limits', 'alice'), { day: '2026-12-13', n: 0 }))
+    await denied(deleteDoc(doc(alice, 'limits', 'alice')))
+  })
+})
+
+describe('posting from a browser', () => {
+  test('a full, well formed post is refused, on a new page or an old one', async () => {
+    for (const existing of [false, true]) {
+      if (existing) await posted('bob')
+      const id = newId()
+      const b = writeBatch(alice)
+      b.set(doc(alice, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: { [id]: review() } }, { merge: true })
+      b.set(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': { id, page: PAGE, createdAt: 1 } } }, { merge: true })
+      await denied(b.commit())
+    }
+  })
+
+  test('so is either half of one', async () => {
+    const id = await posted('alice')
+    await denied(setDoc(doc(alice, 'reviewPages', PAGE), { reviews: { [newId()]: review() } }, { merge: true }))
+    await denied(setDoc(doc(alice, 'myReviews', 'alice'), { last: 'x', reviews: { x: { id: newId(), page: PAGE, createdAt: 1 } } }, { merge: true }))
+    await denied(setDoc(doc(bob, 'myReviews', 'bob'), { last: 'x', reviews: { x: { id, page: PAGE, createdAt: 1 } } }))
+  })
+
+  test('nobody can change a review, not even its author', async () => {
+    const id = await posted('alice')
+    for (const db of [alice, bob, anon]) {
+      await denied(updateDoc(doc(db, 'reviewPages', PAGE), { [`reviews.${id}.note`]: 'changed' }))
+    }
+    // Nor slip a change in while deleting another of their own.
+    const other = await posted('alice', { courseId: 'ap-chemistry' })
+    await denied(
+      drop(alice, 'alice', {
+        id: other,
+        courseId: 'ap-chemistry',
+        extra: (b) => b.set(doc(alice, 'reviewPages', PAGE), { reviews: { [id]: review({ note: 'changed' }) } }, { merge: true }),
+      })
+    )
+    assert.equal((await entries())[id].note, review().note)
+  })
+})
+
+describe('deleting', () => {
+  test('an author can take their review down', async () => {
+    const id = await posted('alice')
+    await drop(alice, 'alice', { id })
+    assert.deepEqual(await entries(), {})
+    assert.deepEqual((await getDoc(doc(alice, 'myReviews', 'alice'))).data().reviews, {})
+  })
+
+  test("nobody can take down someone else's", async () => {
+    const hers = await posted('alice')
+    await posted('bob', { courseId: 'ap-chemistry' })
+    await denied(drop(bob, 'bob', { id: hers, courseId: 'ap-chemistry' }))
+    await denied(drop(bob, 'bob', { id: hers }))
+    await denied(drop(bob, 'alice', { id: hers }))
+    await denied(drop(anon, 'alice', { id: hers }))
+    await denied(setDoc(doc(bob, 'reviewPages', PAGE), { reviews: { [hers]: deleteField() } }, { merge: true }))
+    assert.ok((await entries())[hers])
+  })
+
+  test("deleting your own cannot take someone else's with it", async () => {
+    const hers = await posted('alice')
+    const his = await posted('bob', { courseId: 'ap-chemistry' })
+    await denied(
+      drop(bob, 'bob', {
+        id: his,
+        courseId: 'ap-chemistry',
+        extra: (b) => b.set(doc(bob, 'reviewPages', PAGE), { reviews: { [hers]: deleteField() } }, { merge: true }),
+      })
+    )
+    assert.ok((await entries())[hers])
+  })
+
+  test('the page and the private list have to go together', async () => {
+    const id = await posted('alice')
+    await denied(setDoc(doc(alice, 'myReviews', 'alice'), { last: 'ap-biology', reviews: { 'ap-biology': deleteField() } }, { merge: true }))
+    await denied(setDoc(doc(alice, 'reviewPages', PAGE), { reviews: { [id]: deleteField() } }, { merge: true }))
+  })
+
+  test('dropping one class cannot quietly drop another', async () => {
+    const id = await posted('alice')
+    await posted('alice', { courseId: 'ap-chemistry' })
+    await denied(
+      drop(alice, 'alice', {
+        id,
+        extra: (b) => b.set(doc(alice, 'myReviews', 'alice'), { reviews: { 'ap-chemistry': deleteField() } }, { merge: true }),
+      })
+    )
+  })
+
+  test('a review that reports already took off the page can still be dropped', async () => {
+    const id = await posted('alice')
+    await setDoc(doc(owner, 'reviewPages', PAGE), { reviews: { [id]: deleteField() } }, { merge: true })
+    await drop(alice, 'alice', { id })
+    assert.deepEqual((await getDoc(doc(alice, 'myReviews', 'alice'))).data().reviews, {})
+  })
+
+  test('whole pages and lists cannot be deleted or overwritten', async () => {
+    const id = await posted('alice')
+    await denied(deleteDoc(doc(alice, 'reviewPages', PAGE)))
+    await denied(deleteDoc(doc(alice, 'myReviews', 'alice')))
+    await denied(setDoc(doc(alice, 'reviewPages', PAGE), { schoolId: 'westlake', reviews: {} }))
+    await denied(drop(alice, 'alice', { id, extra: (b) => b.set(doc(alice, 'reviewPages', PAGE), { schoolId: 'lake-travis' }, { merge: true }) }))
+  })
+})
+
+describe('moderation', () => {
+  const held = { uid: 'alice', schoolId: 'westlake', courseId: 'ap-biology', status: 'waiting', entry: review() }
+
+  beforeEach(async () => {
+    await setDoc(doc(owner, 'heldReviews', 'h1'), held)
+    await setDoc(doc(owner, 'reports', 'r1'), { open: true, by: { carol: 'fake' } })
+    await setDoc(doc(owner, 'admins', 'mod'), { added: true })
+  })
+
+  test('an author sees their own held reviews and can throw one away', async () => {
+    const mine = await getDocs(query(collection(alice, 'heldReviews'), where('uid', '==', 'alice')))
+    assert.equal(mine.size, 1)
+    await deleteDoc(doc(alice, 'heldReviews', 'h1'))
+  })
+
+  test("nobody else sees them, or who reported what", async () => {
+    for (const db of [bob, anon]) {
+      await denied(getDoc(doc(db, 'heldReviews', 'h1')))
+      await denied(getDocs(collection(db, 'heldReviews')))
+      await denied(getDocs(query(collection(db, 'heldReviews'), where('uid', '==', 'alice'))))
+      await denied(deleteDoc(doc(db, 'heldReviews', 'h1')))
+      await denied(getDocs(query(collection(db, 'reports'), where('open', '==', true))))
+    }
+    await denied(getDoc(doc(alice, 'reports', 'r1')))
+  })
+
+  test('a moderator sees both queues', async () => {
+    const mod = emu.dbAs('mod')
+    assert.equal((await getDocs(query(collection(mod, 'heldReviews'), where('status', '==', 'waiting')))).size, 1)
+    assert.equal((await getDocs(query(collection(mod, 'reports'), where('open', '==', true)))).size, 1)
+  })
+
+  test('nobody can approve their own review, forge a report or clear one', async () => {
+    await denied(updateDoc(doc(alice, 'heldReviews', 'h1'), { status: 'posted' }))
+    await denied(setDoc(doc(alice, 'heldReviews', 'h2'), held))
+    await denied(setDoc(doc(alice, 'reports', 'r2'), { open: true, by: { bob: 'fake' } }))
+    await denied(deleteDoc(doc(alice, 'reports', 'r1')))
+  })
+
+  test('nobody can make themselves a moderator, or see who is', async () => {
+    await denied(setDoc(doc(alice, 'admins', 'alice'), { added: true }))
+    await denied(getDoc(doc(alice, 'admins', 'mod')))
+    await denied(getDocs(collection(alice, 'admins')))
+    assert.equal((await getDoc(doc(alice, 'admins', 'alice'))).exists(), false)
   })
 })
 
 test('firestore.rules is pure ASCII', () => {
-  const text = readFileSync(FINAL, 'utf8')
+  const text = readFileSync(RULES, 'utf8')
   const bad = [...text].findIndex((ch) => ch.charCodeAt(0) > 127)
-  assert.equal(bad, -1, `${FINAL} has a non-ASCII character at offset ${bad}`)
+  assert.equal(bad, -1, `${RULES} has a non-ASCII character at offset ${bad}`)
 })

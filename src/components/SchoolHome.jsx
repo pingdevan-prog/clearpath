@@ -86,7 +86,7 @@ export function SchoolHome({
       const load = (c) => {
         const s = stat(c)
         if (!enough(c)) return null
-        return (s.averages.difficulty + s.averages.workload) / 2
+        return (s.typical.difficulty + s.typical.workload) / 2
       }
       list.sort((a, b) => {
         const la = load(a)
@@ -468,7 +468,7 @@ function LovedCard({ course, stats, onOpen, delay, className = '' }) {
 }
 
 export function CourseCard({ course, stats, compared, onToggleCompare, onOpen, onWrite, delay = 0 }) {
-  const s = stats || { count: 0, hasEnough: false, averages: {}, takeAgain: null }
+  const s = stats || { count: 0, hasEnough: false, typical: {}, takeAgain: null }
   const verdict = verdictFor(s.hasEnough ? s.takeAgain : null)
   const hasPrereq = course.prereq && course.prereq !== 'None'
   return (
@@ -512,7 +512,7 @@ export function CourseCard({ course, stats, compared, onToggleCompare, onOpen, o
               <span className="tnum text-[12.5px] text-muted">{s.count} reviews</span>
             </div>
             <div className="mt-3.5">
-              <MiniScores averages={s.averages} delay={delay + 60} />
+              <MiniScores typical={s.typical} delay={delay + 60} />
             </div>
           </>
         ) : s.locked && s.count > 0 ? (
