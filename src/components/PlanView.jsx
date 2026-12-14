@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { PLAN_GRADES } from '../lib/store'
 import { buildNameIndex, creditsOf, warningsFor } from '../lib/plan'
 import { REQUIREMENTS, TOTAL_CREDITS, tallyCredits } from '../data/graduation'
@@ -6,8 +7,109 @@ import { MIN_REVIEWS, deptHue, deptShort, verdictFor } from '../lib/metrics'
 import { gradeLabel } from '../lib/stats'
 import { DeptBadge, Empty, Icon, LevelPill, tick } from './Bits'
 import { Advisor } from './Advisor'
+import { CollegeSection } from './CollegeSection'
+import { MAJOR_MAP } from '../data/majors'
 
 const GRADE_NAMES = { 9: 'Freshman', 10: 'Sophomore', 11: 'Junior', 12: 'Senior' }
+
+/**
+ * The Plan tab: two dropdowns, the four years and where they could lead. One is
+ * open at a time, because the planner is long enough to bury whatever is under it.
+ */
+export function PlanView({ open, onToggle, college, onSaveCollege, ...planner }) {
+  const { courses, courseMap, plan, school } = planner
+  const planned = useMemo(
+    () => PLAN_GRADES.flatMap((g) => plan[g]).map((id) => courseMap[id]).filter(Boolean),
+    [plan, courseMap]
+  )
+  const credits = useMemo(() => tallyCredits(planned).total, [planned])
+  const major = MAJOR_MAP[college.major]
+
+  return (
+    <div className="wrap py-6 sm:py-9">
+      <h1 className="text-[28px] font-bold leading-tight text-ink sm:text-[34px]">Your plan</h1>
+      <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted">
+        Map out high school, then see where it could take you.
+      </p>
+
+      <Dropdown
+        id="planner"
+        icon="map"
+        title="4 year planner"
+        summary={planned.length ? `${fmt(credits)} of ${TOTAL_CREDITS} credits planned` : 'Every class, from 9th grade to 12th'}
+        open={open === 'planner'}
+        onToggle={onToggle}
+      >
+        <FourYearPlanner {...planner} />
+      </Dropdown>
+
+      <Dropdown
+        id="college"
+        icon="cap"
+        title="College"
+        summary={major ? `Top 30 for ${major.label}` : 'Majors that fit you, top colleges, your chances'}
+        open={open === 'college'}
+        onToggle={onToggle}
+      >
+        <CollegeSection
+          courses={planned}
+          school={school}
+          saved={college}
+          onSave={onSaveCollege}
+          onOpenPlanner={() => onToggle('planner')}
+        />
+      </Dropdown>
+    </div>
+  )
+}
+
+function Dropdown({ id, icon, title, summary, open, onToggle, children }) {
+  const ref = useRef(null)
+  const toggle = () => {
+    tick()
+    flushSync(() => onToggle(open ? null : id))
+    // Opening this one closes the other, which can leave its heading off screen.
+    const top = ref.current?.getBoundingClientRect().top
+    if (top < 60) ref.current.scrollIntoView({ block: 'start' })
+  }
+  return (
+    <section ref={ref} className="mt-4 scroll-mt-[4.5rem] first-of-type:mt-6">
+      <h2>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={`plan-${id}`}
+          className={`card-press flex w-full items-center gap-4 p-4 text-left sm:p-5 ${open ? 'border-brand/40' : ''}`}
+        >
+          <span
+            className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl transition-colors duration-300 ${
+              open ? 'bg-brand text-white' : 'bg-brand-soft text-brand-ink'
+            }`}
+          >
+            <Icon name={icon} size={24} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[18px] font-bold leading-tight tracking-tight text-ink sm:text-[20px]">{title}</span>
+            <span className="mt-1 block truncate text-[13.5px] font-normal tracking-normal text-muted">{summary}</span>
+          </span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sunk text-ink-2">
+            <Icon
+              name="chevron-down"
+              size={19}
+              stroke={2.3}
+              className={`transition-transform duration-300 ease-out ${open ? 'rotate-180' : ''}`}
+            />
+          </span>
+        </button>
+      </h2>
+      <div id={`plan-${id}`} hidden={!open}>
+        {/* No entrance animation on this box: one would trap the class picker's full-screen sheet inside it. */}
+        {open && <div className="pb-2 pt-4">{children}</div>}
+      </div>
+    </section>
+  )
+}
 
 /**
  * Four years on one screen. Put every class you took and every class you are
@@ -15,7 +117,7 @@ const GRADE_NAMES = { 9: 'Freshman', 10: 'Sophomore', 11: 'Junior', 12: 'Senior'
  * things people get wrong: prerequisites in the wrong order, and credits that
  * do not add up by senior year.
  */
-export function PlanView({
+function FourYearPlanner({
   courses,
   courseMap,
   statsByCourse,
@@ -55,25 +157,17 @@ export function PlanView({
 
   if (!courses.length) {
     return (
-      <div className="wrap py-10">
-        <Empty
-          title="No catalog loaded"
-          body="Switch to a school with its courses loaded to plan your four years."
-        />
-      </div>
+      <Empty title="No catalog loaded" body="Switch to a school with its courses loaded to plan your four years." />
     )
   }
 
   return (
-    <div className="wrap py-6 sm:py-9">
+    <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[28px] font-bold leading-tight text-ink sm:text-[34px]">Your four year plan</h1>
-          <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted">
-            Every class you have taken and every one you are thinking about, in the year you would
-            take it. Clearpath checks the prerequisites and counts the credits as you go.
-          </p>
-        </div>
+        <p className="max-w-xl flex-1 basis-72 text-[14.5px] leading-relaxed text-muted">
+          Every class you have taken and every one you are thinking about, in the year you would
+          take it. Clearpath checks the prerequisites and counts the credits as you go.
+        </p>
         {all.length > 0 && (
           <div className="flex items-center gap-3">
             {confirmClear ? (
@@ -106,7 +200,7 @@ export function PlanView({
       </div>
 
       {/* The advisor sits above the years: it is the fastest way to fill them. */}
-      <section className="mt-6">
+      <section className="mt-4">
         {advisorOpen ? (
           <Advisor
             statsByCourse={statsByCourse}

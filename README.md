@@ -210,10 +210,49 @@ npx firebase-tools emulators:exec --only firestore --project demo-clearpath "npm
 ```
 
 With an emulator already running, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm test` is enough.
+`tests/college.test.mjs` covers the College section and needs no emulator.
+
+## The Plan tab
+
+Two dropdowns, one open at a time: the **4 year planner** and, under it, **College**.
+
+College reads the classes in the plan and suggests up to three majors they point toward.
+A student picks a target major (a suggestion or any of 35), types their GPA and test
+scores, and gets the top 30 colleges for that major with a rough chance at each one and a
+Learn more link to the college's page on the government's College Scorecard.
+
+- `src/data/majors.js`: the majors, and the classes that point to each one.
+- `src/data/colleges.js`: the colleges and the 35 lists. Generated, do not edit by hand.
+- `src/data/collegeRates.js`: acceptance rates that colleges publish for a major or for
+  students from out of state, which matter more than the overall number.
+- `src/lib/college.js`: the major suggestions and the chance.
+
+**The ranking is Clearpath's own**, from public data: College Scorecard (US Department of
+Education) and OpenAlex (top-cited research by field). It is not copied from US News,
+whose rankings are theirs. `scripts/colleges/build.py` explains the weights.
+
+**The chance is a rough estimate.** It starts from the acceptance rate and moves with how
+a student's numbers compare to the people who go there. It is checked against what
+happened to 870 real applications from Westlake's classes of 2025 and 2026 to thirteen
+very selective colleges. It never says 0 or 100, and it knows nothing about
+essays, activities, portfolios or auditions.
+
+**GPA, scores and target major never leave the device**, even signed in, and signing out
+clears them. Whoever runs a school's Clearpath can read its database, and may be a
+classmate.
+
+To refresh the colleges once a year (the Scorecard updates each fall), which downloads
+about 60 MB from collegescorecard.ed.gov:
+
+```bash
+rm -r scripts/colleges/raw
+python3 scripts/colleges/fetch.py && python3 scripts/colleges/build.py
+node --test tests/college.test.mjs
+```
 
 ## The schedule advisor
 
-The Plan tab opens with an advisor that reads the catalog, every prerequisite, and every
+The 4 year planner opens with an advisor that reads the catalog, every prerequisite, and every
 review, then builds a four year schedule and answers questions about it.
 
 It is **not** a language model, and that is the point. It cannot invent a course that

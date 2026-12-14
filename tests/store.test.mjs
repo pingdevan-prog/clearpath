@@ -274,4 +274,27 @@ describe('store and cloud against the emulator', () => {
     assert.deepEqual(entries.map((e) => e.courseId).sort(), ['ap-biology', 'ap-chemistry'])
     assert.deepEqual(Object.keys(await myList('alice')).sort(), ['ap-biology', 'ap-chemistry'])
   })
+
+  test('a GPA and target major stay on the device, per account, and go when you sign out', async () => {
+    await signInAs('alice')
+    await eventually(async () => (await getDoc(doc(owner, 'users', 'alice'))).data()?.name, 'the profile to save')
+    store.saveCollege({ major: 'mechanical-engineering' })
+    store.saveCollege({ numbers: { uw: '3.85', w: '102.1', sat: '1470', act: '' } })
+    assert.deepEqual(store.getCollege(), {
+      major: 'mechanical-engineering',
+      numbers: { uw: '3.85', w: '102.1', sat: '1470', act: '' },
+    })
+    await new Promise((r) => setTimeout(r, 300))
+    const cloud = JSON.stringify([
+      (await getDoc(doc(owner, 'users', 'alice'))).data(),
+      (await getDoc(doc(owner, 'plans', 'alice__westlake'))).data() ?? null,
+    ])
+    assert.doesNotMatch(cloud, /mechanical|102\.1|1470/)
+
+    // Someone else on the same computer starts with nothing.
+    await store.signOut()
+    assert.doesNotMatch([...memory.values()].join(), /102\.1/)
+    await signInAs('bob', { name: 'Bob Li', handle: 'bob', color: '#2F7BEA', role: 'student', classYear: 2027 })
+    assert.deepEqual(store.getCollege(), {})
+  })
 })

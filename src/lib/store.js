@@ -28,6 +28,8 @@ const KEY = {
   plan: 'clearpath.plan.v1',
   migrated: 'clearpath.migrated.v1',
   reported: 'clearpath.reported.v1',
+  college: 'clearpath.college.v1',
+  planOpen: 'clearpath.planOpen.v1',
 }
 
 const listeners = new Set()
@@ -61,6 +63,8 @@ let samplesOn = read(KEY.samples, false)
 let plans = read(KEY.plan, {})
 let migrationDone = read(KEY.migrated, false)
 let reported = read(KEY.reported, []) // ids of reviews reported from this browser
+let college = read(KEY.college, {}) // { [who]: { major, numbers } }, this device only
+let planOpen = read(KEY.planOpen, null) // which dropdown on the Plan tab is open
 
 // ------------------------------- cloud state -------------------------------
 
@@ -282,7 +286,10 @@ export async function signIn() {
 }
 
 export async function signOut() {
+  const who = authUser?.uid
   await signOutOfGoogle()
+  // A GPA should not be left behind on a shared computer.
+  if (who) forgetCollege(who)
   detachAll()
   clearCloud()
   emit()
@@ -318,6 +325,8 @@ export function resetEverything() {
   plans = {}
   migrationDone = false
   reported = []
+  college = {}
+  planOpen = null
   for (const k of Object.values(KEY)) {
     try {
       localStorage.removeItem(k)
@@ -700,6 +709,40 @@ export function clearPlan(schoolId = activeSchool) {
 export function planCourseIds(schoolId = activeSchool) {
   const plan = getPlan(schoolId)
   return PLAN_GRADES.flatMap((g) => plan[g])
+}
+
+/** Which dropdown on the Plan tab was left open: 'planner', 'college' or neither. */
+export function getPlanOpen() {
+  return planOpen
+}
+
+export function setPlanOpen(id) {
+  planOpen = id
+  write(KEY.planOpen, id)
+  emit()
+}
+
+// ---------------------------------- college ----------------------------------
+// A target major, a GPA and test scores. These never go to the cloud, even when
+// you are signed in: whoever runs a school's Clearpath can open its database,
+// and they may well be a classmate.
+
+const whose = () => (signedIn() ? authUser.uid : 'local')
+
+export function getCollege() {
+  return college[whose()] || {}
+}
+
+export function saveCollege(patch) {
+  college = { ...college, [whose()]: { ...getCollege(), ...patch } }
+  write(KEY.college, college)
+  emit()
+}
+
+function forgetCollege(who) {
+  const { [who]: gone, ...rest } = college
+  college = rest
+  write(KEY.college, college)
 }
 
 // --------------------------- moving a browser into an account ---------------------------

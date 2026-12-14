@@ -53,6 +53,7 @@ export function tick(ms = 8) {
 
 const ICONS = {
   'arrow-right': <path d="M5 12h14M13 6l6 6-6 6" />,
+  'arrow-out': <path d="M7.5 16.5l9-9M9 7.5h7.5V15" />,
   'chevron-right': <path d="M9.5 6l6 6-6 6" />,
   'chevron-down': <path d="M6 9.5l6 6 6-6" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
@@ -133,6 +134,12 @@ const ICONS = {
     <>
       <rect x="5" y="10.5" width="14" height="9.5" rx="2.5" />
       <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </>
+  ),
+  cap: (
+    <>
+      <path d="M12 4.5L2.5 9.2 12 14l9.5-4.8z" />
+      <path d="M6.5 11.4v4.4c1.5 1.6 3.4 2.4 5.5 2.4s4-.8 5.5-2.4v-4.4M21.5 9.2v5.3" />
     </>
   ),
   // Review stages

@@ -176,6 +176,10 @@ export default function App() {
 
       {view === 'plan' && (
         <PlanView
+          open={store.getPlanOpen()}
+          onToggle={(id) => store.setPlanOpen(id)}
+          college={store.getCollege()}
+          onSaveCollege={(patch) => store.saveCollege(patch)}
           courses={courses}
           courseMap={COURSE_MAP}
           statsByCourse={statsByCourse}

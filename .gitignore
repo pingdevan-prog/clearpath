@@ -5,3 +5,5 @@ share
 worker/node_modules
 worker/.wrangler
 firestore-debug.log
+scripts/colleges/raw
+__pycache__
