@@ -197,8 +197,56 @@ describe('the check', () => {
       assert.deepEqual((await post('alice', { ...over, note })).body, { status: 'fix', reasons: ['mismatch'] }, JSON.stringify(over))
     }
     // Strong but consistent opinions are nobody's business.
-    await up('alice', { note, scores: { difficulty: 10, workload: 10, fun: 1, value: 1 }, takeAgain: false, hours: '5+' })
-    await up('alice', { note, scores: { difficulty: 1, workload: 1, fun: 10, value: 10 }, takeAgain: true, hours: '<1' })
+    await up('alice', { note, scores: { difficulty: 10, workload: 8, fun: 2, value: 1 }, takeAgain: false, hours: '5+' })
+    await up('alice', { note, scores: { difficulty: 1, workload: 3, fun: 10, value: 10 }, takeAgain: true, hours: '<1' })
+  })
+
+  const hated = { scores: { difficulty: 10, workload: 9, fun: 1, value: 1 }, takeAgain: false, hours: '5+' }
+  const loved = { scores: { difficulty: 1, workload: 1, fun: 10, value: 10 }, takeAgain: true, hours: '<1' }
+  const opinionOnly = () => ({ problems: [], gives_reason: false, why: '' })
+
+  test('every score at the extreme needs a reason', async () => {
+    // The first troll review on the live site, word for word.
+    worker.answer = opinionOnly
+    const troll = { ...hated, note: 'boring never take it worst class ever' }
+    assert.deepEqual((await post('alice', troll)).body, { status: 'fix', reasons: ['vague'] })
+    // Gushing is treated the same as trashing.
+    assert.deepEqual((await post('alice', { ...loved, note: 'best class ever!!!' })).body, { status: 'fix', reasons: ['vague'] })
+    assert.deepEqual(await page(), {})
+
+    // Nothing written at all gives no reason either, and the model is not needed to see that.
+    worker.asked = []
+    for (const over of [hated, loved]) {
+      assert.deepEqual((await post('alice', { ...over, note: '' })).body, { status: 'fix', reasons: ['vague'] })
+    }
+    assert.equal(worker.asked.length, 0)
+
+    // Sent as it is, a person decides.
+    assert.equal((await post('alice', { ...troll, sendAnyway: true })).body.status, 'held')
+    assert.deepEqual((await list('heldReviews')).map((h) => h.reasons), [['vague']])
+    assert.deepEqual(await page(), {})
+  })
+
+  test('the same scores with a reason go straight up', async () => {
+    worker.answer = () => ({ problems: [], gives_reason: true, why: '' })
+    await up('alice', { ...hated, note: 'Three hours of homework a night and the tests cover things we never went over.' })
+    await up('bob', { ...loved, note: 'You build a robot all year and there are no tests.' })
+  })
+
+  test('a short opinion is enough when the scores are not all extreme', async () => {
+    worker.answer = opinionOnly
+    await up('alice', { scores: { difficulty: 8, workload: 7, fun: 3, value: 4 }, takeAgain: false, note: 'boring' })
+    // Very hard, a lot of work, not fun and still worth it is a real opinion.
+    await up('bob', { scores: { difficulty: 10, workload: 10, fun: 2, value: 10 }, hours: '5+', note: 'so worth it' })
+  })
+
+  test('a late check asks for a reason too, of a person', async () => {
+    worker.answer = () => { throw new Error('quota') }
+    assert.equal((await post('alice', { ...hated, note: 'worst class ever' })).body.status, 'held')
+    worker.answer = opinionOnly
+    await worker.recheck()
+    const [held] = await list('heldReviews')
+    assert.deepEqual([held.reasons, held.needsCheck, held.status], [['vague'], false, 'waiting'])
   })
 
   test("signing with someone else's name is questioned", async () => {

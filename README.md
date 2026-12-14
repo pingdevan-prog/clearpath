@@ -168,10 +168,13 @@ Every review goes through `worker/src/reviews.ts` before anyone can read it.
    name has to look like the Google account's.
 2. **An AI reads the note.** It looks for teachers' names, insults, jokes, spam, and a
    note that says the opposite of the scores. It is sent the review and nothing about
-   who wrote it. Harsh but honest opinions are meant to pass.
+   who wrote it. Harsh but honest opinions are meant to pass. When every score is at the
+   extreme (all for the class, or all against it), the note also has to say why: "worst
+   class ever" is not enough, "three hours of homework a night" is.
 3. **What happens next.** Fine: it posts. Something the author can fix (a teacher's
-   name, a slip in the scores): they are told, and can fix it or send it to a person.
-   Anything else: it waits for a moderator, and the author sees it as waiting.
+   name, a slip in the scores, extreme scores with no reason): they are told, and can
+   fix it or send it to a person. Anything else: it waits for a moderator, and the author
+   sees it as waiting.
 4. **Reports.** Any signed-in reader can report a review once. Three reports hide it
    until a moderator decides. A review a moderator kept cannot be hidden by reports again.
 

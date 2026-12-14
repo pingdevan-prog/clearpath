@@ -10,7 +10,7 @@
 // those again, so a busy day clears itself.
 // ---------------------------------------------------------------------------
 
-import { answersClash } from '../../src/lib/moderation.js'
+import { allExtreme, answersClash } from '../../src/lib/moderation.js'
 import { FACTORS, bandLabel } from '../../src/lib/metrics.js'
 
 export interface Verdict {
@@ -38,15 +38,20 @@ Report only the problems that are clearly there:
 - mismatch: the note plainly says the opposite of the scores.
 - other: anything else an adult should read first, such as test answers, cheating, or a student who may be in danger.
 
-When you are unsure, report no problems. "why" is one short plain sentence for the person who will check it, or an empty string when there are no problems.`
+When you are unsure, report no problems.
+
+Separately, set "gives_reason". It is true when the note says at least one concrete thing about this class that explains the opinion: what the tests, homework, pace, material, projects, labs or grading are like, or what you need to do well. It is false when the note only states an opinion, however strongly ("boring", "worst class ever", "never take it", "I loved it", "so good", "too hard"). This is not a problem and does not belong in "problems".
+
+"why" is one short plain sentence for the person who will check it, or an empty string when there are no problems.`
 
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
     problems: { type: 'ARRAY', items: { type: 'STRING', enum: PROBLEMS } },
+    gives_reason: { type: 'BOOLEAN' },
     why: { type: 'STRING' },
   },
-  required: ['problems', 'why'],
+  required: ['problems', 'gives_reason', 'why'],
 }
 
 export type AskModel = (input: { system: string; text: string; schema: unknown }) => Promise<string>
@@ -99,7 +104,9 @@ export async function readNote(entry: any, courseName: string, ask: AskModel): P
     const answer = JSON.parse(await ask({ system: INSTRUCTIONS, text, schema: SCHEMA }))
     if (!Array.isArray(answer?.problems)) throw new Error('no list of problems')
     const reasons = [...new Set<string>(answer.problems)].filter((p) => PROBLEMS.includes(p))
-    return { reasons, why: reasons.length ? String(answer.why || '').slice(0, 240) : '' }
+    const why = reasons.length ? String(answer.why || '').slice(0, 240) : ''
+    if (answer.gives_reason === false && allExtreme(entry)) reasons.push('vague')
+    return { reasons, why }
   } catch (err) {
     console.warn('review check failed:', (err as Error)?.message)
     return { reasons: ['unchecked'], why: '' }
@@ -119,6 +126,8 @@ export async function checkReview(entry: any, courseName: string, googleName: st
   const found: string[] = []
   if (answersClash(entry)) found.push('mismatch')
   if (entry.author && !nameFits(entry.author.name, googleName)) found.push('name')
-  const note = entry.note ? await readNote(entry, courseName, ask) : { reasons: [], why: '' }
+  const note = entry.note
+    ? await readNote(entry, courseName, ask)
+    : { reasons: allExtreme(entry) ? ['vague'] : [], why: '' }
   return { reasons: [...new Set([...found, ...note.reasons])], why: note.why }
 }

@@ -111,6 +111,13 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
     }
   }
 
+  // The note is on this same screen, under the message.
+  const focusNote = () => {
+    const box = document.getElementById('review-note')
+    box?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    box?.focus({ preventScroll: true })
+  }
+
   if (!courses.length) {
     return (
       <div className="wrap py-10">
@@ -151,6 +158,7 @@ export function ReviewForm({ courses, statsByCourse, initialCourseId, profile, o
           <Problem
             problem={problem}
             onCheckAnswers={() => goTo(1)}
+            onAddReason={focusNote}
             onSendAnyway={() => submit(true)}
           />
         )}
@@ -674,6 +682,7 @@ function PostStep({
         </p>
         <div className="mt-5">
           <textarea
+            id="review-note"
             autoFocus
             value={note}
             maxLength={NOTE_LIMIT}
@@ -810,7 +819,7 @@ function PostStep({
 }
 
 /** Why the review has not posted, and what the author can do about it. */
-function Problem({ problem, onCheckAnswers, onSendAnyway }) {
+function Problem({ problem, onCheckAnswers, onAddReason, onSendAnyway }) {
   return (
     <div role="alert" className="mt-6 max-w-2xl animate-rise-in rounded-3xl bg-warn-soft p-5">
       <h2 className="text-[16.5px] font-bold text-warn-ink">{problem.error ? 'That did not post' : 'Before this posts'}</h2>
@@ -829,8 +838,13 @@ function Problem({ problem, onCheckAnswers, onSendAnyway }) {
                 Check my scores
               </button>
             )}
+            {problem.reasons.includes('vague') && (
+              <button type="button" className="chip" onClick={onAddReason}>
+                Add a reason
+              </button>
+            )}
             <button type="button" className="chip" onClick={onSendAnyway}>
-              It is right, send it
+              Send it as it is
             </button>
           </div>
           <p className="mt-2.5 text-[13px] text-muted">If you send it as it is, a person checks it before it posts.</p>
