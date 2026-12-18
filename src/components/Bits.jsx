@@ -57,6 +57,19 @@ const ICONS = {
   'chevron-right': <path d="M9.5 6l6 6-6 6" />,
   'chevron-down': <path d="M6 9.5l6 6 6-6" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="3.8" />
+      <path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5l1.5 1.5M17 17l1.5 1.5M5.5 18.5L7 17M17 7l1.5-1.5" />
+    </>
+  ),
+  moon: <path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z" />,
+  contrast: (
+    <>
+      <circle cx="12" cy="12" r="8.3" />
+      <path d="M12 3.7v16.6a8.3 8.3 0 0 0 0-16.6z" fill="currentColor" stroke="none" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   x: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   search: (
@@ -544,6 +557,59 @@ export function Toggle({ on, onChange, label, description }) {
         {description && <span className="mt-0.5 block text-[13px] leading-snug text-muted">{description}</span>}
       </span>
     </button>
+  )
+}
+
+/**
+ * A row of two to four choices, one always picked. Arrow keys move between
+ * them, as in any radio group.
+ */
+export function Segmented({ value, options, onChange, labelledBy }) {
+  const at = Math.max(0, options.findIndex((o) => o.value === value))
+  const pick = (i) => {
+    const next = options[(i + options.length) % options.length]
+    if (next.value === value) return
+    tick()
+    onChange(next.value)
+  }
+  const keys = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    pick(at + step)
+    // Focus follows the choice, so the next arrow carries on from it.
+    e.currentTarget.querySelectorAll('[role="radio"]')[(at + step + options.length) % options.length]?.focus()
+  }
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      onKeyDown={keys}
+      className="relative grid shrink-0 rounded-2xl bg-sunk p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute bottom-1 left-1 top-1 rounded-xl bg-brand shadow-glow transition-transform duration-300 ease-out"
+        style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
+      />
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={i === at}
+          tabIndex={i === at ? 0 : -1}
+          onClick={() => pick(i)}
+          className={`relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3.5 text-[13.5px] font-semibold transition-colors duration-200 ${
+            i === at ? 'text-white' : 'text-muted hover:text-ink-2'
+          }`}
+        >
+          {o.icon && <Icon name={o.icon} size={16} stroke={2} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
   )
 }
 

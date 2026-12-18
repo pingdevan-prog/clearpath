@@ -44,41 +44,40 @@
     --atmos-b: rgb(14 159 126 / 0.1);
   }
 
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --c-bg: 10 11 21;
-      --c-surface: 20 22 40;
-      --c-raised: 28 31 54;
-      --c-sunk: 33 36 60;
-      --c-ink: 236 238 248;
-      --c-ink-2: 194 198 218;
-      --c-muted: 147 153 178;
-      --c-line: 41 44 70;
+  /* Set by src/lib/theme.js: the student's choice, or the device's on auto. */
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --c-bg: 10 11 21;
+    --c-surface: 20 22 40;
+    --c-raised: 28 31 54;
+    --c-sunk: 33 36 60;
+    --c-ink: 236 238 248;
+    --c-ink-2: 194 198 218;
+    --c-muted: 147 153 178;
+    --c-line: 41 44 70;
 
-      --c-brand: 95 87 236;
-      --c-brand-press: 78 70 217;
-      --c-brand-ink: 171 166 255;
-      --c-brand-deep: 203 200 255;
-      --c-brand-mid: 124 118 245;
-      --c-brand-soft: 41 39 90;
-      --c-brand-wash: 29 28 60;
+    --c-brand: 95 87 236;
+    --c-brand-press: 78 70 217;
+    --c-brand-ink: 171 166 255;
+    --c-brand-deep: 203 200 255;
+    --c-brand-mid: 124 118 245;
+    --c-brand-soft: 41 39 90;
+    --c-brand-wash: 29 28 60;
 
-      --c-good: 12 128 101;
-      --c-good-ink: 92 221 185;
-      --c-good-soft: 16 51 41;
-      --c-warn: 196 64 52;
-      --c-warn-ink: 255 155 145;
-      --c-warn-soft: 59 28 28;
+    --c-good: 12 128 101;
+    --c-good-ink: 92 221 185;
+    --c-good-soft: 16 51 41;
+    --c-warn: 196 64 52;
+    --c-warn-ink: 255 155 145;
+    --c-warn-soft: 59 28 28;
 
-      --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 30px -18px rgb(0 0 0 / 0.75);
-      --shadow-lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -22px rgb(0 0 0 / 0.9);
-      --shadow-bar: 0 -12px 32px -18px rgb(0 0 0 / 0.85);
-      --shadow-glow: 0 10px 26px -12px rgb(95 87 236 / 0.75);
+    --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 30px -18px rgb(0 0 0 / 0.75);
+    --shadow-lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -22px rgb(0 0 0 / 0.9);
+    --shadow-bar: 0 -12px 32px -18px rgb(0 0 0 / 0.85);
+    --shadow-glow: 0 10px 26px -12px rgb(95 87 236 / 0.75);
 
-      --atmos-a: rgb(95 87 236 / 0.2);
-      --atmos-b: rgb(29 185 147 / 0.09);
-    }
+    --atmos-a: rgb(95 87 236 / 0.2);
+    --atmos-b: rgb(29 185 147 / 0.09);
   }
 
   html {
@@ -283,11 +282,9 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --tint: 22%;
-    --glow: 16%;
-  }
+:root[data-theme='dark'] {
+  --tint: 22%;
+  --glow: 16%;
 }
 
 /* Reduced motion: nothing slides, scales or sweeps; colour and opacity feedback

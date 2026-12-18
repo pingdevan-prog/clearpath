@@ -5,7 +5,8 @@ import { ordinal } from '../lib/stats'
 import { COURSE_MAP } from '../data/courses'
 import { SAMPLE_COURSE_COUNT } from '../data/sampleReviews'
 import { STAGES, stageIndex } from '../lib/stages'
-import { Avatar, BackButton, ClassYearSelect, DeptBadge, Empty, Icon, SchoolTile, StageMedal, Toggle, tick } from './Bits'
+import { getTheme, setTheme } from '../lib/theme'
+import { Avatar, BackButton, ClassYearSelect, DeptBadge, Empty, Icon, SchoolTile, Segmented, StageMedal, Toggle, tick } from './Bits'
 
 export function ProfileView({
   profile,
@@ -211,6 +212,9 @@ export function ProfileView({
         {/* Settings */}
         <section className="card mt-6 divide-y divide-line">
           <div className="p-5">
+            <Appearance />
+          </div>
+          <div className="p-5">
             <Toggle
               on={samplesOn}
               onChange={onToggleSamples}
@@ -255,6 +259,36 @@ export function ProfileView({
           </div>
         </section>
       </div>
+    </div>
+  )
+}
+
+const LOOKS = [
+  { value: 'light', label: 'Light', icon: 'sun' },
+  { value: 'dark', label: 'Dark', icon: 'moon' },
+  { value: 'auto', label: 'Auto', icon: 'contrast' },
+]
+
+/** Light, dark, or the same as the device. Kept on this device. */
+function Appearance() {
+  const [theme, setChoice] = useState(getTheme)
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <span>
+        <span id="appearance-label" className="block text-[15px] font-semibold text-ink">
+          Appearance
+        </span>
+        <span className="mt-0.5 block text-[13px] leading-snug text-muted">Auto matches your phone or computer.</span>
+      </span>
+      <Segmented
+        labelledBy="appearance-label"
+        value={theme}
+        options={LOOKS}
+        onChange={(next) => {
+          setChoice(next)
+          setTheme(next)
+        }}
+      />
     </div>
   )
 }

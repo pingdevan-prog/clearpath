@@ -4,8 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F4F5F9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0A0B15" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F4F5F9" />
+    <!-- Light, dark or auto, set before anything is drawn. A copy of applyTheme in src/lib/theme.js. -->
+    <script>
+      (function () {
+        var t
+        try {
+          t = localStorage.getItem('clearpath.theme.v1')
+        } catch (e) {}
+        var dark = t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0A0B15' : '#F4F5F9')
+      })()
+    </script>
     <title>Clearpath — course reviews by the students who took them</title>
     <meta
       name="description"
