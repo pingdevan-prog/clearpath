@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Avatar, Logo, SchoolTile } from './Bits'
+import { Avatar, Logo, SchoolTile, prefersReducedMotion } from './Bits'
 
-// Plan sits in the middle and is the one filled tab: it is what the rest feeds into.
+// Plan sits in the middle: it is what the rest feeds into.
 const TABS = [
   { id: 'browse', label: 'Classes', icon: IconList },
   { id: 'compare', label: 'Compare', icon: IconCompare },
-  { id: 'plan', label: 'Plan', icon: IconPlan, main: true },
+  { id: 'plan', label: 'Plan', icon: IconPlan },
   { id: 'write', label: 'Review', icon: IconPen },
   { id: 'you', label: 'You', icon: IconPerson },
 ]
@@ -38,33 +38,43 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
 
       <main className="flex-1 pb-28 sm:pb-12">{children}</main>
 
-      <nav data-tab-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-surface/90 pb-safe shadow-bar backdrop-blur-xl backdrop-saturate-150 sm:hidden">
-        <div className="mx-auto flex max-w-md items-stretch px-1">
+      <TabBar view={view} counts={counts} onNavigate={onNavigate} />
+    </div>
+  )
+}
+
+/**
+ * Phone tabs: a capsule of liquid glass floating over the page, with a lens
+ * under the open tab that glides to the next one.
+ */
+function TabBar({ view, counts, onNavigate }) {
+  const lens = useLens(view)
+  return (
+    <nav data-tab-bar aria-label="Main" className="bottom-float fixed inset-x-3 z-30 sm:hidden">
+      <div className="relative mx-auto max-w-md">
+        <div aria-hidden className="glass absolute inset-0 rounded-full" />
+        <div ref={lens.box} className="relative flex items-stretch p-1" style={{ viewTransitionName: 'tab-items' }}>
+          <Lens {...lens} />
           {TABS.map((tab) => {
             const TabIcon = tab.icon
             const on = view === tab.id
             return (
               <button
                 key={tab.id}
+                ref={(el) => (lens.refs.current[tab.id] = el)}
                 type="button"
                 onClick={() => onNavigate(tab.id)}
                 aria-current={on ? 'page' : undefined}
-                className={`group relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] transition-colors duration-200 ${
-                  tab.main ? 'font-extrabold' : 'font-semibold'
-                } ${on || tab.main ? 'text-brand-ink' : 'text-muted'}`}
+                className={`group relative flex h-[54px] flex-1 flex-col items-center justify-center gap-[3px] rounded-full text-[11px] font-semibold tracking-[0.01em] transition-colors duration-200 ${
+                  on ? 'text-brand-ink' : 'text-ink'
+                }`}
               >
-                <span
-                  className={`relative grid place-items-center rounded-full transition-[background-color,box-shadow,transform] duration-300 ease-out group-active:scale-90 ${
-                    tab.main
-                      ? `-mt-4 h-12 w-12 bg-brand text-white ring-4 ${on ? 'ring-brand-soft' : 'ring-surface'}`
-                      : `h-8 w-14 ${on ? 'bg-brand-soft' : ''}`
-                  }`}
-                >
-                  <TabIcon active={on} />
+                <span className="relative grid place-items-center transition-transform duration-200 ease-out group-active:scale-[0.86]">
+                  <TabIcon active={on} className="h-6 w-6" />
                   {counts[tab.id] > 0 && (
                     <span
                       key={counts[tab.id]}
-                      className="absolute right-2 top-0 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[9.5px] font-bold text-white ring-2 ring-surface"
+                      className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[9.5px] font-bold text-white"
                     >
                       {counts[tab.id]}
                     </span>
@@ -75,65 +85,115 @@ export function AppShell({ view: screen, profile, school, mySchools, compareCoun
             )
           })}
         </div>
-      </nav>
-    </div>
+      </div>
+    </nav>
   )
 }
 
-/** Desktop tabs. One pill slides under whichever tab is open. */
+/** Desktop tabs: the same glass capsule and lens, set in the header. */
 function DesktopNav({ view, counts, onNavigate }) {
+  const lens = useLens(view)
+  return (
+    <nav aria-label="Main" className="relative hidden sm:block">
+      <div aria-hidden className="glass absolute inset-0 rounded-full" />
+      <div ref={lens.box} className="relative flex items-center gap-0.5 p-1" style={{ viewTransitionName: 'top-tab-items' }}>
+        <Lens {...lens} />
+        {TABS.map((tab) => {
+          const on = view === tab.id
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => (lens.refs.current[tab.id] = el)}
+              type="button"
+              onClick={() => onNavigate(tab.id)}
+              aria-current={on ? 'page' : undefined}
+              className={`relative inline-flex items-center rounded-full px-2.5 py-2 text-[14px] font-semibold transition-[color,transform] duration-200 active:scale-[0.96] md:px-3.5 ${
+                on ? 'text-brand-ink' : 'text-ink-2 hover:text-ink'
+              }`}
+            >
+              {tab.label}
+              {counts[tab.id] > 0 && (
+                <span
+                  key={counts[tab.id]}
+                  className="ml-1.5 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white"
+                >
+                  {counts[tab.id]}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </nav>
+  )
+}
+
+/**
+ * Keeps the lens under the open tab. It is measured from the tab button itself,
+ * so it fits any label and follows the page when the window or font changes.
+ * The first placement does not animate; every later one glides, and the lens
+ * stretches a little as it goes, the way a drop of liquid would.
+ */
+function useLens(view) {
+  const box = useRef(null)
   const refs = useRef({})
-  const [pill, setPill] = useState(null)
+  const blob = useRef(null)
+  const [spot, setSpot] = useState(null)
+  const [ready, setReady] = useState(false)
+  const lastView = useRef(view)
 
   useLayoutEffect(() => {
     const measure = () => {
       const el = refs.current[view]
-      setPill(el ? { left: el.offsetLeft, width: el.offsetWidth } : null)
+      setSpot(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null)
     }
     measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [view, counts.compare, counts.you])
+    if (typeof ResizeObserver === 'undefined' || !box.current) return undefined
+    const watch = new ResizeObserver(measure)
+    watch.observe(box.current)
+    for (const el of Object.values(refs.current)) if (el) watch.observe(el)
+    return () => watch.disconnect()
+  }, [view])
 
+  useEffect(() => {
+    if (!spot || ready) return undefined
+    const id = requestAnimationFrame(() => setReady(true))
+    return () => cancelAnimationFrame(id)
+  }, [spot, ready])
+
+  useEffect(() => {
+    if (lastView.current === view) return
+    lastView.current = view
+    if (!ready || !blob.current?.animate || prefersReducedMotion()) return
+    blob.current.animate(
+      [
+        { transform: 'scale(1, 1)' },
+        { transform: 'scale(1.16, 0.88)', offset: 0.3 },
+        { transform: 'scale(0.97, 1.03)', offset: 0.68 },
+        { transform: 'scale(1, 1)' },
+      ],
+      { duration: 520, easing: 'ease-out' }
+    )
+  }, [view, ready])
+
+  return { box, refs, blob, spot, ready }
+}
+
+function Lens({ spot, ready, blob }) {
+  if (!spot) return null
   return (
-    <nav className="relative hidden items-center gap-0.5 rounded-full p-1 sm:flex">
-      {pill && (
-        <span
-          aria-hidden
-          className="absolute top-1 h-[calc(100%-0.5rem)] rounded-full bg-brand-soft transition-[left,width] duration-500 ease-out"
-          style={{ left: pill.left, width: pill.width }}
-        />
-      )}
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          ref={(el) => (refs.current[tab.id] = el)}
-          type="button"
-          onClick={() => onNavigate(tab.id)}
-          aria-current={view === tab.id ? 'page' : undefined}
-          className={`relative inline-flex items-center rounded-full py-2 text-[14px] transition-[background-color,box-shadow,color] duration-200 ${
-            tab.main
-              ? `mx-1 gap-1.5 bg-brand px-3.5 font-bold md:mx-1.5 md:pl-3 md:pr-4 text-white hover:bg-brand-press ${view === tab.id ? 'ring-4 ring-brand-soft' : ''}`
-              : `px-2.5 font-semibold md:px-3.5 ${view === tab.id ? 'text-brand-deep' : 'text-muted hover:text-ink'}`
-          }`}
-        >
-          {tab.main && (
-            <span className="hidden md:block">
-              <IconPlan active={view === tab.id} />
-            </span>
-          )}
-          {tab.label}
-          {counts[tab.id] > 0 && (
-            <span
-              key={counts[tab.id]}
-              className="ml-1.5 inline-flex h-4 min-w-4 animate-bump items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white"
-            >
-              {counts[tab.id]}
-            </span>
-          )}
-        </button>
-      ))}
-    </nav>
+    <span
+      aria-hidden
+      className="lens-glide pointer-events-none absolute left-0 top-0"
+      style={{
+        width: spot.w,
+        height: spot.h,
+        transform: `translate(${spot.x}px, ${spot.y}px)`,
+        transition: ready ? undefined : 'none',
+      }}
+    >
+      <span ref={blob} className="glass-lens block h-full w-full rounded-full" />
+    </span>
   )
 }
 
@@ -214,9 +274,9 @@ function SchoolSwitcher({ school, mySchools, onSwitch, onNavigate }) {
   )
 }
 
-function IconList({ active }) {
+function IconList({ active, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
+    <svg viewBox="0 0 22 22" className={className} fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
       <rect x="3.5" y="3.5" width="6" height="6" rx="1.8" fill={active ? 'currentColor' : 'none'} />
       <rect x="12.5" y="3.5" width="6" height="6" rx="1.8" />
       <rect x="3.5" y="12.5" width="6" height="6" rx="1.8" />
@@ -225,35 +285,35 @@ function IconList({ active }) {
   )
 }
 
-function IconPlan({ active }) {
+function IconPlan({ active, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
+    <svg viewBox="0 0 22 22" className={className} fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
       <rect x="3.5" y="4.5" width="15" height="13" rx="2.5" fill={active ? 'currentColor' : 'none'} fillOpacity={active ? 0.18 : 0} />
       <path d="M3.5 9h15M8 4.5v13" strokeLinecap="round" />
     </svg>
   )
 }
 
-function IconCompare({ active }) {
+function IconCompare({ active, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
+    <svg viewBox="0 0 22 22" className={className} fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
       <rect x="3" y="4" width="6.5" height="14" rx="2" fill={active ? 'currentColor' : 'none'} />
       <rect x="12.5" y="4" width="6.5" height="9" rx="2" />
     </svg>
   )
 }
 
-function IconPen({ active }) {
+function IconPen({ active, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
+    <svg viewBox="0 0 22 22" className={className} fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
       <path d="M4 18l1-4 9-9 3 3-9 9-4 1z" strokeLinecap="round" strokeLinejoin="round" fill={active ? 'currentColor' : 'none'} fillOpacity={active ? 0.18 : 0} />
     </svg>
   )
 }
 
-function IconPerson({ active }) {
+function IconPerson({ active, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 22 22" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
+    <svg viewBox="0 0 22 22" className={className} fill="none" stroke="currentColor" strokeWidth={active ? 2.3 : 1.9}>
       <circle cx="11" cy="8" r="3.4" fill={active ? 'currentColor' : 'none'} />
       <path d="M4.5 18c1.3-3.2 3.7-4.6 6.5-4.6S16.2 14.8 17.5 18" strokeLinecap="round" />
     </svg>
